@@ -1,0 +1,154 @@
+{
+  "id": "demo-3-stock",
+  "name": "Demo 3: Stock reorder (Nachbestellung, every 2 min)",
+  "description": "Calculates missing quantities, rates urgency with rules and creates one purchase order per supplier. Starts automatically every 2 minutes while the server runs (see Run tab > Recent runs).",
+  "triggers": [
+    {
+      "every": "2m"
+    }
+  ],
+  "steps": [
+    {
+      "id": "read",
+      "type": "data.read",
+      "params": {
+        "source": "csv:examples/stock.csv",
+        "into": "items"
+      }
+    },
+    {
+      "id": "missing",
+      "type": "records.compute",
+      "params": {
+        "list": "items",
+        "field": "missing",
+        "expression": "minStock - stock"
+      }
+    },
+    {
+      "id": "below_minimum",
+      "type": "records.where",
+      "params": {
+        "list": "items",
+        "condition": "missing > 0",
+        "restInto": "sufficient"
+      }
+    },
+    {
+      "id": "quantity",
+      "type": "records.compute",
+      "params": {
+        "list": "items",
+        "field": "orderQty",
+        "expression": "max(missing, reorderQty)"
+      }
+    },
+    {
+      "id": "value",
+      "type": "records.compute",
+      "params": {
+        "list": "items",
+        "field": "orderValue",
+        "expression": "round(orderQty * unitPrice, 2)"
+      }
+    },
+    {
+      "id": "urgency",
+      "type": "rules.apply",
+      "params": {
+        "list": "items",
+        "mode": "first match",
+        "rules": [
+          {
+            "name": "Ausverkauft",
+            "when": "stock == 0",
+            "then": "urgency = '1 critical'"
+          },
+          {
+            "name": "Knapp",
+            "when": "stock < minStock / 2",
+            "then": "urgency = '2 high'"
+          },
+          {
+            "name": "Normal",
+            "when": "true",
+            "then": "urgency = '3 normal'"
+          }
+        ]
+      }
+    },
+    {
+      "id": "most_urgent_first",
+      "type": "records.sort",
+      "params": {
+        "list": "items",
+        "by": "urgency",
+        "direction": "ascending"
+      }
+    },
+    {
+      "id": "per_supplier",
+      "type": "records.group",
+      "params": {
+        "list": "items",
+        "by": "supplier",
+        "into": "orders",
+        "sum": "orderValue"
+      }
+    },
+    {
+      "id": "route",
+      "type": "decide",
+      "params": {
+        "noMatch": "continue"
+      },
+      "children": [
+        {
+          "id": "nothing",
+          "type": "decide.when",
+          "params": {
+            "condition": "orders == 0"
+          },
+          "children": [
+            {
+              "id": "log_ok",
+              "type": "log",
+              "params": {
+                "message": "Stock is sufficient, nothing to order"
+              }
+            }
+          ]
+        },
+        {
+          "id": "order",
+          "type": "decide.otherwise",
+          "children": [
+            {
+              "id": "save_orders",
+              "type": "data.write",
+              "params": {
+                "list": "orders",
+                "target": "json:out/stock/purchase-orders.json"
+              }
+            },
+            {
+              "id": "save_items",
+              "type": "data.write",
+              "params": {
+                "list": "items",
+                "target": "csv:out/stock/reorder-items.csv?delimiter=;"
+              }
+            },
+            {
+              "id": "log_orders",
+              "type": "log",
+              "params": {
+                "message": "${var:orders} purchase order(s) for ${var:items} item(s)"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

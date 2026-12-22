@@ -1,0 +1,52 @@
+{
+  "id": "demo-1b-payout",
+  "name": "Demo 1b: Payout (starts by itself)",
+  "description": "Choreography: starts automatically when 'expenses.approved' is emitted and creates payment orders.",
+  "triggers": [
+    {
+      "on": "expenses.approved"
+    }
+  ],
+  "steps": [
+    {
+      "id": "received",
+      "type": "log",
+      "params": {
+        "message": "Payout for ${var:payouts} employee(s), requested by '${var:eventSource}'"
+      }
+    },
+    {
+      "id": "reference",
+      "type": "records.compute",
+      "params": {
+        "list": "payouts",
+        "field": "reference",
+        "expression": "'TRAVEL-' + upper(employee)"
+      }
+    },
+    {
+      "id": "biggest_first",
+      "type": "records.sort",
+      "params": {
+        "list": "payouts",
+        "by": "amount_sum",
+        "direction": "descending"
+      }
+    },
+    {
+      "id": "orders",
+      "type": "data.write",
+      "params": {
+        "list": "payouts",
+        "target": "json:out/expenses/payment-orders.json"
+      }
+    },
+    {
+      "id": "done",
+      "type": "log",
+      "params": {
+        "message": "${var:payouts} payment order(s) written"
+      }
+    }
+  ]
+}

@@ -6,7 +6,7 @@
 
     <groupId>at.fhcampus.sde</groupId>
     <artifactId>flowblocks</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
     <name>FlowBlocks - Scratch-like workflow engine</name>
 
     <properties>

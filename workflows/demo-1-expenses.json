@@ -1,0 +1,165 @@
+{
+  "id": "demo-1-expenses",
+  "name": "Demo 1: Expense approval (Reisekosten)",
+  "description": "Checks submitted receipts with rules (limit as variable), pays approved amounts per employee and hands them to the payout workflow via the event 'expenses.approved'. Everything else goes to a review list.",
+  "steps": [
+    {
+      "id": "limit",
+      "type": "var.set",
+      "params": {
+        "name": "approvalLimit",
+        "value": "500"
+      }
+    },
+    {
+      "id": "read",
+      "type": "data.read",
+      "params": {
+        "source": "csv:examples/expenses.csv",
+        "into": "expenses"
+      }
+    },
+    {
+      "id": "check",
+      "type": "records.validate",
+      "params": {
+        "list": "expenses",
+        "required": "id, employee, category, amount",
+        "onInvalid": "reject",
+        "rejectedInto": "invalid"
+      }
+    },
+    {
+      "id": "decide_status",
+      "type": "rules.apply",
+      "params": {
+        "list": "expenses",
+        "mode": "first match",
+        "rules": [
+          {
+            "name": "Kein Beleg",
+            "when": "receipt == 'no'",
+            "then": "status = 'rejected'; reason = 'missing receipt'"
+          },
+          {
+            "name": "Nicht erstattbar",
+            "when": "category == 'alcohol'",
+            "then": "status = 'rejected'; reason = 'not refundable'"
+          },
+          {
+            "name": "Über Limit",
+            "when": "amount > ${var:approvalLimit}",
+            "then": "status = 'approval'; reason = 'over ' + ${var:approvalLimit} + ' EUR, needs approval'"
+          },
+          {
+            "name": "Standard",
+            "when": "true",
+            "then": "status = 'approved'; reason = ''"
+          }
+        ]
+      }
+    },
+    {
+      "id": "split",
+      "type": "records.where",
+      "params": {
+        "list": "expenses",
+        "condition": "status == 'approved'",
+        "restInto": "open"
+      }
+    },
+    {
+      "id": "per_employee",
+      "type": "records.group",
+      "params": {
+        "list": "expenses",
+        "by": "employee",
+        "into": "payouts",
+        "sum": "amount"
+      }
+    },
+    {
+      "id": "route",
+      "type": "decide",
+      "params": {
+        "noMatch": "continue"
+      },
+      "children": [
+        {
+          "id": "nothing",
+          "type": "decide.when",
+          "params": {
+            "condition": "payouts == 0"
+          },
+          "children": [
+            {
+              "id": "log_nothing",
+              "type": "log",
+              "params": {
+                "message": "No expense can be paid out"
+              }
+            }
+          ]
+        },
+        {
+          "id": "pay",
+          "type": "decide.otherwise",
+          "children": [
+            {
+              "id": "save_payouts",
+              "type": "data.write",
+              "params": {
+                "list": "payouts",
+                "target": "json:out/expenses/payouts.json"
+              },
+              "compensate": [
+                {
+                  "id": "undo_payouts",
+                  "type": "file.delete",
+                  "params": {
+                    "path": "out/expenses/payouts.json"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "announce",
+              "type": "emit",
+              "params": {
+                "name": "expenses.approved",
+                "payload": "payouts"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "review_list",
+      "type": "data.write",
+      "params": {
+        "list": "open",
+        "target": "csv:out/expenses/needs-review.csv?delimiter=;"
+      }
+    },
+    {
+      "id": "invalid_list",
+      "type": "if",
+      "params": {
+        "variable": "invalid",
+        "operator": ">",
+        "value": "0"
+      },
+      "children": [
+        {
+          "id": "save_invalid",
+          "type": "data.write",
+          "params": {
+            "list": "invalid",
+            "target": "csv:out/expenses/invalid.csv?delimiter=;"
+          }
+        }
+      ]
+    }
+  ]
+}

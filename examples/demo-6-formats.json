@@ -1,0 +1,69 @@
+{
+  "id": "demo-6-formats",
+  "name": "Demo 6: Data formats (CSV, JSON, memory)",
+  "description": "Reads CSV, writes JSON, an Excel-friendly CSV (;) and the server memory, reads the JSON back and hands the data to another workflow via memory and an event.",
+  "steps": [
+    {
+      "id": "read",
+      "type": "data.read",
+      "params": {
+        "source": "csv:examples/open-items.csv",
+        "into": "items"
+      }
+    },
+    {
+      "id": "to_json",
+      "type": "data.write",
+      "params": {
+        "list": "items",
+        "target": "json:out/formats/items.json"
+      }
+    },
+    {
+      "id": "to_excel",
+      "type": "data.write",
+      "params": {
+        "list": "items",
+        "target": "csv:out/formats/items-excel.csv?delimiter=;"
+      }
+    },
+    {
+      "id": "to_memory",
+      "type": "data.write",
+      "params": {
+        "list": "items",
+        "target": "memory:open-items"
+      }
+    },
+    {
+      "id": "back_from_json",
+      "type": "data.read",
+      "params": {
+        "source": "out/formats/items.json",
+        "into": "roundTrip"
+      }
+    },
+    {
+      "id": "count",
+      "type": "records.count",
+      "params": {
+        "list": "roundTrip",
+        "into": "n"
+      }
+    },
+    {
+      "id": "check",
+      "type": "log",
+      "params": {
+        "message": "JSON round trip: ${var:n} records"
+      }
+    },
+    {
+      "id": "ready",
+      "type": "emit",
+      "params": {
+        "name": "formats.ready"
+      }
+    }
+  ]
+}

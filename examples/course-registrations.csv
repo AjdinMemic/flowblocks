@@ -1,0 +1,12 @@
+name,email,semester,course,prerequisite
+Anna Huber, Anna.Huber@Example.at ,1,SDE,yes
+Ben Gruber,ben.gruber@example.at,3,SDE,yes
+Clara Wagner,clara.wagner@example.at,2,SDE,no
+anna huber,anna.huber@example.at,1,SDE,yes
+David Bauer,david.bauer(at)example.at,4,SDE,yes
+Eva Moser,EVA.MOSER@example.at,5,SDE,yes
+Felix Pichler,felix.pichler@example.at,3,SDE,no
+Gina Steiner,gina.steiner@example.at,1,SDE,yes
+Hannes Berger,hannes.berger@example.at,2,SDE,yes
+Iris Hofer,iris.hofer@example.at,4,SDE,yes
+Jakob Leitner,jakob.leitner@example.at,3,SDE,yes

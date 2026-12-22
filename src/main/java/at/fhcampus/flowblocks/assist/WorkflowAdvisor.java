@@ -43,7 +43,16 @@ public final class WorkflowAdvisor {
     public Advice advise(WorkflowDefinition definition) {
         List<Hint> hints = new ArrayList<>();
         Flow flow = new Flow();
-        walk(definition.steps(), new HashSet<>(), flow, hints);
+        Set<String> defined = new HashSet<>();
+        List<String> events = definition.triggers().stream()
+                .map(at.fhcampus.flowblocks.definition.WorkflowDefinition.Trigger::on)
+                .filter(java.util.Objects::nonNull).toList();
+        if (!events.isEmpty()) {          // started by an event: these come with it
+            defined.add("event");
+            defined.add("eventSource");
+            flow.events = String.join(", ", events);
+        }
+        walk(definition.steps(), defined, flow, hints);
 
         // results that are produced but never used
         flow.written.forEach((variable, stepId) -> {
@@ -63,6 +72,7 @@ public final class WorkflowAdvisor {
     private static final class Flow {
         final Map<String, String> written = new LinkedHashMap<>(); // variable -> step id (WRITES only)
         final Set<String> read = new HashSet<>();
+        String events; // non-null when the workflow is started by events: missing variables may be in the payload
     }
 
     private void walk(List<StepDefinition> steps, Set<String> defined, Flow flow, List<Hint> hints) {
@@ -85,8 +95,9 @@ public final class WorkflowAdvisor {
                 if (p.role() == ParamRole.READS || p.role() == ParamRole.UPDATES) {
                     flow.read.add(value);
                     if (!defined.contains(value)) {
-                        hints.add(Hint.warning(step.id(), "Uses '" + value + "', but no block above creates it.",
+                        hints.add(missing(flow, step.id(), "Uses '" + value + "', but no block above creates it.", value,
                                 producerOf(value).orElse(null)));
+                        defined.add(value); // report once
                     }
                 }
                 Matcher m = VAR_PLACEHOLDER.matcher(value);
@@ -94,8 +105,9 @@ public final class WorkflowAdvisor {
                     String used = m.group(1);
                     flow.read.add(used);
                     if (!defined.contains(used)) {
-                        hints.add(Hint.warning(step.id(), "The text uses ${var:" + used + "}, but '" + used
-                                + "' is not set by any block above.", "var.set"));
+                        hints.add(missing(flow, step.id(), "The text uses ${var:" + used + "}, but '" + used
+                                + "' is not set by any block above.", used, "var.set"));
+                        defined.add(used);
                     }
                 }
             }
@@ -137,6 +149,15 @@ public final class WorkflowAdvisor {
                 defined.addAll(writes);
             }
         }
+    }
+
+    /** In event-triggered workflows a "missing" variable is normally part of the event payload: only a note. */
+    private static Hint missing(Flow flow, String stepId, String warning, String variable, String fix) {
+        if (flow.events != null) {
+            return Hint.info(stepId, "'" + variable + "' is not created by a block above, so it must come with the payload of '"
+                    + flow.events + "' (block 'emit ... with " + variable + "' in the sending workflow).", null);
+        }
+        return Hint.warning(stepId, warning, fix);
     }
 
     private static String value(StepDefinition step, ParamSpec p) {

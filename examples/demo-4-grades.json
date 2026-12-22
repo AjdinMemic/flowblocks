@@ -1,0 +1,128 @@
+{
+  "id": "demo-4-grades",
+  "name": "Demo 4: Grade evaluation (Notenauswertung)",
+  "description": "Calculates percentages, maps them to the Austrian grading scale with rules, builds the grade distribution and a retake list.",
+  "steps": [
+    {
+      "id": "read",
+      "type": "data.read",
+      "params": {
+        "source": "csv:examples/grades.csv",
+        "into": "records"
+      }
+    },
+    {
+      "id": "percent",
+      "type": "records.compute",
+      "params": {
+        "list": "records",
+        "field": "percent",
+        "expression": "round(points / maxPoints * 100, 1)"
+      }
+    },
+    {
+      "id": "grade",
+      "type": "rules.apply",
+      "params": {
+        "list": "records",
+        "mode": "first match",
+        "rules": [
+          {
+            "name": "Sehr gut",
+            "when": "percent >= 90",
+            "then": "grade = 1; text = 'Sehr gut'"
+          },
+          {
+            "name": "Gut",
+            "when": "percent >= 80",
+            "then": "grade = 2; text = 'Gut'"
+          },
+          {
+            "name": "Befriedigend",
+            "when": "percent >= 65",
+            "then": "grade = 3; text = 'Befriedigend'"
+          },
+          {
+            "name": "Genügend",
+            "when": "percent >= 50",
+            "then": "grade = 4; text = 'Genügend'"
+          },
+          {
+            "name": "Nicht genügend",
+            "when": "true",
+            "then": "grade = 5; text = 'Nicht genügend'"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ranking",
+      "type": "records.sort",
+      "params": {
+        "list": "records",
+        "by": "percent",
+        "direction": "descending"
+      }
+    },
+    {
+      "id": "distribution",
+      "type": "records.group",
+      "params": {
+        "list": "records",
+        "by": "text",
+        "into": "distribution"
+      }
+    },
+    {
+      "id": "passed_only",
+      "type": "records.where",
+      "params": {
+        "list": "records",
+        "condition": "grade < 5",
+        "restInto": "failed"
+      }
+    },
+    {
+      "id": "retake",
+      "type": "if",
+      "params": {
+        "variable": "failed",
+        "operator": ">",
+        "value": "0"
+      },
+      "children": [
+        {
+          "id": "log_retake",
+          "type": "log",
+          "params": {
+            "message": "${var:failed} student(s) failed: invite to the retake exam"
+          }
+        },
+        {
+          "id": "save_retake",
+          "type": "data.write",
+          "params": {
+            "list": "failed",
+            "target": "csv:out/grades/retake.csv?delimiter=;"
+          }
+        }
+      ]
+    },
+    {
+      "id": "save_results",
+      "type": "data.write",
+      "params": {
+        "list": "records",
+        "target": "csv:out/grades/passed.csv?delimiter=;"
+      }
+    },
+    {
+      "id": "save_distribution",
+      "type": "data.write",
+      "params": {
+        "list": "distribution",
+        "target": "json:out/grades/distribution.json"
+      }
+    }
+  ]
+}

@@ -162,6 +162,13 @@
   .run-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 4px 6px; border-left: 3px solid var(--line); margin: 2px 0; cursor: pointer; }
   .run-row:hover { background: var(--bg); }
   .run-row.SUCCEEDED { border-color: var(--ok); } .run-row.FAILED { border-color: var(--bad); } .run-row.CANCELLED { border-color: var(--warn); }
+  .file-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 3px 6px; cursor: pointer; border-radius: 4px; }
+  .file-row:hover { background: var(--bg); }
+  .file-row .new { color: var(--ok); font-weight: 600; margin-left: 6px; }
+  #fileBody pre { margin: 0; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
+  #fileBody table { border-collapse: collapse; font-size: 12px; }
+  #fileBody th, #fileBody td { border: 1px solid var(--line); padding: 3px 7px; text-align: left; white-space: nowrap; }
+  #fileBody th { background: var(--bg); position: sticky; top: 0; }
   #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 8px 14px; border-radius: var(--radius); opacity: 0; transition: opacity .15s; pointer-events: none; font-size: 13px; }
   #toast.show { opacity: 1; } #toast.bad { background: var(--bad); }
 </style>
@@ -233,6 +240,11 @@
       <div id="vars"></div>
       <div id="events"></div>
       <section>
+        <h2>Output files</h2>
+        <div class="small muted" style="margin-bottom:4px">Files in the out folder, newest first. Click to view.</div>
+        <div id="outputFiles"></div>
+      </section>
+      <section>
         <h2>Recent runs <button class="link small" id="refreshRuns">refresh</button></h2>
         <div class="small muted" style="margin-bottom:4px">Also runs started by events and schedules. Click one to see it.</div>
         <div id="recentRuns"></div>
@@ -298,6 +310,11 @@
     <tr><td><code>Esc</code></td><td>deselect</td></tr>
   </table>
   <div class="buttons"><button type="button" onclick="document.getElementById('helpDlg').close()">Close</button></div>
+</dialog>
+<dialog id="fileDlg" style="width:min(1000px,92vw)">
+  <h3 id="fileTitle"></h3>
+  <div id="fileBody" style="max-height:65vh;overflow:auto;margin-top:8px"></div>
+  <div class="buttons"><a id="fileDownload" href="#"><button type="button">Download</button></a><button type="button" onclick="document.getElementById('fileDlg').close()">Close</button></div>
 </dialog>
 <div id="toast"></div>
 
@@ -1046,7 +1063,48 @@ async function showRun(r) {
   runState = state;
   if (graphVisible()) renderGraph();
 }
+async function refreshFiles() {
+  try {
+    const files = await api("GET", "/files");
+    const box = $("outputFiles"); box.innerHTML = "";
+    if (!files.length) { box.append(el("div", "small muted", "No files yet. Run a workflow that writes to out/.")); return; }
+    const since = lastRun?.startedAt || "";
+    for (const f of files.slice(0, 25)) {
+      const row = el("div", "file-row");
+      const name = el("span", "", f.path.replace(/^out\//, ""));
+      if (since && f.modified >= since) name.append(el("span", "new", "new"));
+      row.append(name, el("span", "muted", f.size < 1024 ? f.size + " B" : (f.size / 1024).toFixed(1) + " KB"));
+      row.onclick = () => openFile(f.path);
+      box.append(row);
+    }
+  } catch (e) { /* ignore */ }
+}
+async function openFile(path) {
+  const url = "/files/content?path=" + encodeURIComponent(path);
+  const res = await fetch(url);
+  const text = await res.text();
+  $("fileTitle").textContent = path;
+  $("fileDownload").href = url + "&download=1";
+  const body = $("fileBody"); body.innerHTML = "";
+  if (!res.ok) { body.append(el("div", "box bad", text)); }
+  else if (path.endsWith(".json")) {
+    let pretty = text; try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { }
+    const pre = el("pre"); pre.textContent = pretty; body.append(pre);
+  } else if (path.endsWith(".csv")) {
+    const lines = text.split(/\r?\n/).filter(l => l.length);
+    const sep = (lines[0] || "").split(";").length > (lines[0] || "").split(",").length ? ";" : ",";
+    const split = l => { const out = []; let cur = "", q = false; for (let i = 0; i < l.length; i++) { const c = l[i];
+      if (q) { if (c === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
+      else if (c === '"') q = true; else if (c === sep) { out.push(cur); cur = ""; } else cur += c; } out.push(cur); return out; };
+    const rows = lines.map(split);
+    body.innerHTML = `<div class="small muted" style="margin-bottom:6px">${rows.length - 1} row(s), separator "${sep}"</div><table><tr>${(rows[0] || []).map(h => `<th>${esc(h)}</th>`).join("")}</tr>${rows.slice(1).map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`;
+  } else {
+    const pre = el("pre"); pre.textContent = text; body.append(pre);
+  }
+  $("fileDlg").showModal();
+}
 async function refreshActivity() {
+  refreshFiles();
   try {
     const runs = await api("GET", "/runs");
     const box = $("recentRuns"); box.innerHTML = "";

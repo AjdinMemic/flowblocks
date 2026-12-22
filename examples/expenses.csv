@@ -1,0 +1,8 @@
+id,employee,date,category,amount,receipt
+R1,Anna Huber,2026-12-01,train,89.90,yes
+R2,Anna Huber,2026-12-02,hotel,640.00,yes
+R3,Ben Gruber,2026-12-03,taxi,35.50,no
+R4,Ben Gruber,2026-12-05,meal,42.00,yes
+R5,Clara Wagner,2026-12-07,,120.00,yes
+R6,Clara Wagner,2026-12-08,train,59.00,yes
+R7,David Bauer,2026-12-09,alcohol,25.00,yes

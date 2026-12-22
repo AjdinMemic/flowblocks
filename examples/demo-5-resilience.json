@@ -1,0 +1,113 @@
+{
+  "id": "demo-5-resilience",
+  "name": "Demo 5: Resilience (retry, skip, timeout, undo)",
+  "description": "Shows the execution policies. Set 'simulateOutage' to yes and run again: the run fails at the end and the report written before is deleted again (compensation). Also try 'dry run'.",
+  "steps": [
+    {
+      "id": "outage",
+      "type": "var.set",
+      "params": {
+        "name": "simulateOutage",
+        "value": "no"
+      }
+    },
+    {
+      "id": "exchange_rates",
+      "type": "fail",
+      "params": {
+        "message": "exchange rate service not reachable",
+        "attempts": 2
+      },
+      "onError": {
+        "action": "RETRY",
+        "retries": 3,
+        "backoffMs": 300,
+        "fallback": "STOP"
+      }
+    },
+    {
+      "id": "optional_statistics",
+      "type": "fail",
+      "params": {
+        "message": "statistics service is down"
+      },
+      "onError": {
+        "action": "SKIP"
+      }
+    },
+    {
+      "id": "slow_report",
+      "type": "wait",
+      "params": {
+        "ms": 3000
+      },
+      "onError": {
+        "action": "SKIP"
+      },
+      "timeoutMs": 500
+    },
+    {
+      "id": "read",
+      "type": "data.read",
+      "params": {
+        "source": "csv:examples/stock.csv",
+        "into": "report"
+      }
+    },
+    {
+      "id": "save_report",
+      "type": "data.write",
+      "params": {
+        "list": "report",
+        "target": "json:out/resilience/report.json"
+      },
+      "compensate": [
+        {
+          "id": "undo_report",
+          "type": "file.delete",
+          "params": {
+            "path": "out/resilience/report.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "notify",
+      "type": "decide",
+      "params": {
+        "noMatch": "continue"
+      },
+      "children": [
+        {
+          "id": "outage_case",
+          "type": "decide.when",
+          "params": {
+            "condition": "simulateOutage == 'yes'"
+          },
+          "children": [
+            {
+              "id": "mail_down",
+              "type": "fail",
+              "params": {
+                "message": "mail server down"
+              }
+            }
+          ]
+        },
+        {
+          "id": "normal_case",
+          "type": "decide.otherwise",
+          "children": [
+            {
+              "id": "sent",
+              "type": "log",
+              "params": {
+                "message": "Report sent to management"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

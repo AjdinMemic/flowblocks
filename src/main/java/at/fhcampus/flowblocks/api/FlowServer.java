@@ -46,6 +46,8 @@ import java.util.concurrent.Executors;
  * GET    /runs                  recent runs (also those started by events and schedules)
  * GET    /events                recent events and the runs they started
  * POST   /events/{name}         publish an event (body: JSON object = payload)
+ * GET    /files                 result files below out/ (newest first)
+ * GET    /files/content?path=out/..[&amp;download=1]   one result file
  * GET    /metrics               run and block statistics
  * GET    /plugins               registered plugins, data schemes, interceptors, observers
  * GET    /custom-blocks         My Blocks (user-defined blocks)
@@ -132,6 +134,8 @@ public final class FlowServer implements AutoCloseable {
                 send(ex, 200, engine.recentRuns(30));
             } else if (first.equals("events")) {
                 events(ex, method, p);
+            } else if (first.equals("files") && method.equals("GET")) {
+                files(ex, p);
             } else if (first.equals("metrics") && method.equals("GET")) {
                 send(ex, 200, metrics.snapshot());
             } else if (first.equals("plugins") && method.equals("GET")) {
@@ -284,6 +288,67 @@ public final class FlowServer implements AutoCloseable {
         } else {
             error(ex, 405, "use GET /events or POST /events/{name}");
         }
+    }
+
+    // ------------------------------------------------------------------ result files
+
+    private static final long MAX_FILE = 2 * 1024 * 1024;
+
+    private java.nio.file.Path outDir() {
+        return engine.config().workDir().toAbsolutePath().normalize().resolve("out");
+    }
+
+    private void files(HttpExchange ex, String[] p) throws IOException {
+        java.nio.file.Path out = outDir();
+        if (p.length == 1) {
+            java.util.List<Map<String, Object>> list = new java.util.ArrayList<>();
+            if (java.nio.file.Files.isDirectory(out)) {
+                try (var walk = java.nio.file.Files.walk(out)) {
+                    for (java.nio.file.Path f : walk.filter(java.nio.file.Files::isRegularFile).toList()) {
+                        Map<String, Object> m = new java.util.LinkedHashMap<>();
+                        m.put("path", "out/" + out.relativize(f).toString().replace('\\', '/'));
+                        m.put("size", java.nio.file.Files.size(f));
+                        m.put("modified", java.nio.file.Files.getLastModifiedTime(f).toInstant().toString());
+                        list.add(m);
+                    }
+                }
+            }
+            list.sort((a, b) -> String.valueOf(b.get("modified")).compareTo(String.valueOf(a.get("modified"))));
+            send(ex, 200, list.size() > 300 ? list.subList(0, 300) : list);
+            return;
+        }
+        if (p.length == 2 && p[1].equals("content")) {
+            String rel = query(ex, "path");
+            if (rel == null || !rel.startsWith("out/")) {
+                error(ex, 400, "path must start with out/");
+                return;
+            }
+            java.nio.file.Path file = outDir().resolve(rel.substring(4)).normalize();
+            if (!file.startsWith(outDir()) || !java.nio.file.Files.isRegularFile(file)) {
+                error(ex, 404, "no such result file: " + rel);
+                return;
+            }
+            if (java.nio.file.Files.size(file) > MAX_FILE) {
+                error(ex, 413, "file is larger than 2 MB, open it from the out folder");
+                return;
+            }
+            byte[] bytes = java.nio.file.Files.readAllBytes(file);
+            String name = file.getFileName().toString();
+            String lower = name.toLowerCase();
+            String type = lower.endsWith(".json") ? "application/json" : lower.endsWith(".csv") ? "text/csv"
+                    : lower.endsWith(".md") || lower.endsWith(".txt") || lower.endsWith(".jsonl") ? "text/plain"
+                    : "application/octet-stream";
+            ex.getResponseHeaders().set("Content-Type", type + "; charset=utf-8");
+            if ("1".equals(query(ex, "download"))) {
+                ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + name.replace("\"", "") + "\"");
+            }
+            ex.sendResponseHeaders(200, bytes.length);
+            try (OutputStream o = ex.getResponseBody()) {
+                o.write(bytes);
+            }
+            return;
+        }
+        error(ex, 404, "no route");
     }
 
     /** Started at server start: interval triggers of saved workflows. */

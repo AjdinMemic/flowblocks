@@ -1,0 +1,60 @@
+{
+  "id": "demo-7-plugin",
+  "name": "Demo 7: Plugin from another team",
+  "description": "Only works when the demo plugin is on the classpath (see demo-plugin/README.md). Uses the plugin's data source 'sample:', its blocks 'anonymize' and 'Markdown report', and core blocks.",
+  "steps": [
+    {
+      "id": "read",
+      "type": "data.read",
+      "params": {
+        "source": "sample:people?count=12",
+        "into": "records"
+      }
+    },
+    {
+      "id": "anonymize",
+      "type": "privacy.anonymize",
+      "params": {
+        "list": "records",
+        "fields": "name, email"
+      }
+    },
+    {
+      "id": "by_city",
+      "type": "records.group",
+      "params": {
+        "list": "records",
+        "by": "city",
+        "into": "cities",
+        "max": "age"
+      }
+    },
+    {
+      "id": "sort",
+      "type": "records.sort",
+      "params": {
+        "list": "cities",
+        "by": "count",
+        "direction": "descending"
+      }
+    },
+    {
+      "id": "report",
+      "type": "report.markdown",
+      "params": {
+        "list": "records",
+        "title": "Participants (anonymized)",
+        "file": "out/plugin/participants.md"
+      }
+    },
+    {
+      "id": "city_report",
+      "type": "report.markdown",
+      "params": {
+        "list": "cities",
+        "title": "Participants per city",
+        "file": "out/plugin/cities.md"
+      }
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "id": "demo-6b-totals",
+  "name": "Demo 6b: Totals from memory (starts by itself)",
+  "description": "Starts on 'formats.ready', reads the data the other workflow left in the server memory and sums it per currency and partner.",
+  "triggers": [
+    {
+      "on": "formats.ready"
+    }
+  ],
+  "steps": [
+    {
+      "id": "read",
+      "type": "data.read",
+      "params": {
+        "source": "memory:open-items",
+        "into": "items"
+      }
+    },
+    {
+      "id": "per_partner",
+      "type": "records.group",
+      "params": {
+        "list": "items",
+        "by": "partner",
+        "into": "totals",
+        "sum": "amount",
+        "carry": "name"
+      }
+    },
+    {
+      "id": "largest_first",
+      "type": "records.sort",
+      "params": {
+        "list": "totals",
+        "by": "amount_sum",
+        "direction": "descending"
+      }
+    },
+    {
+      "id": "save",
+      "type": "data.write",
+      "params": {
+        "list": "totals",
+        "target": "json:out/formats/totals-per-partner.json"
+      }
+    },
+    {
+      "id": "done",
+      "type": "log",
+      "params": {
+        "message": "${var:totals} partner total(s) written"
+      }
+    }
+  ]
+}

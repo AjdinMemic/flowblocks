@@ -1,0 +1,157 @@
+{
+  "id": "demo-2-courses",
+  "name": "Demo 2: Course registration (Kursanmeldung)",
+  "description": "Reuses the My Block 'clean emails', assigns groups with rules (all matches), admits or wait-lists, checks the capacity and writes participant and wait lists.",
+  "steps": [
+    {
+      "id": "capacity",
+      "type": "var.set",
+      "params": {
+        "name": "capacity",
+        "value": "6"
+      }
+    },
+    {
+      "id": "read",
+      "type": "data.read",
+      "params": {
+        "source": "csv:examples/course-registrations.csv",
+        "into": "records"
+      }
+    },
+    {
+      "id": "clean",
+      "type": "my.clean-emails",
+      "params": {
+        "list": "records"
+      }
+    },
+    {
+      "id": "classify",
+      "type": "rules.apply",
+      "params": {
+        "list": "records",
+        "mode": "all matches",
+        "rules": [
+          {
+            "name": "Basics",
+            "when": "semester <= 2",
+            "then": "group = 'A Basics'"
+          },
+          {
+            "name": "Advanced",
+            "when": "semester >= 3",
+            "then": "group = 'B Advanced'"
+          },
+          {
+            "name": "Zugelassen",
+            "when": "prerequisite == 'yes'",
+            "then": "status = 'admitted'"
+          },
+          {
+            "name": "Warteliste",
+            "when": "prerequisite != 'yes'",
+            "then": "status = 'waitlist'"
+          }
+        ]
+      }
+    },
+    {
+      "id": "admitted_only",
+      "type": "records.where",
+      "params": {
+        "list": "records",
+        "condition": "status == 'admitted'",
+        "restInto": "waitlist"
+      }
+    },
+    {
+      "id": "by_name",
+      "type": "records.sort",
+      "params": {
+        "list": "records",
+        "by": "name",
+        "direction": "ascending"
+      }
+    },
+    {
+      "id": "count",
+      "type": "records.count",
+      "params": {
+        "list": "records",
+        "into": "admitted"
+      }
+    },
+    {
+      "id": "capacity_check",
+      "type": "decide",
+      "params": {
+        "noMatch": "continue"
+      },
+      "children": [
+        {
+          "id": "overbooked",
+          "type": "decide.when",
+          "params": {
+            "condition": "admitted > capacity"
+          },
+          "children": [
+            {
+              "id": "log_overbooked",
+              "type": "log",
+              "params": {
+                "message": "${var:admitted} admitted but only ${var:capacity} seats: open a second group"
+              }
+            }
+          ]
+        },
+        {
+          "id": "fits",
+          "type": "decide.otherwise",
+          "children": [
+            {
+              "id": "log_fits",
+              "type": "log",
+              "params": {
+                "message": "All ${var:admitted} admitted students fit"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "groups",
+      "type": "records.group",
+      "params": {
+        "list": "records",
+        "by": "group",
+        "into": "groups"
+      }
+    },
+    {
+      "id": "save_participants",
+      "type": "data.write",
+      "params": {
+        "list": "records",
+        "target": "json:out/courses/participants.json"
+      }
+    },
+    {
+      "id": "save_groups",
+      "type": "data.write",
+      "params": {
+        "list": "groups",
+        "target": "json:out/courses/groups.json"
+      }
+    },
+    {
+      "id": "save_waitlist",
+      "type": "data.write",
+      "params": {
+        "list": "waitlist",
+        "target": "csv:out/courses/waitlist.csv?delimiter=;"
+      }
+    }
+  ]
+}

@@ -9,6 +9,10 @@ Project for *Advanced Software Development* (SDE, Hochschule Campus Wien), chall
 
 ![Block editor](docs/editor.png)
 
+> **Demos:** seven ready-made demos (expense approval, course registration, stock reorder, grades, resilience,
+> data formats, plugin from another team) with a presenter guide in German: **[docs/DEMOS.md](docs/DEMOS.md)**.
+> Reset the demo state with `demo-reset.ps1` (Windows) or `./demo-reset.sh`.
+
 ---
 
 ## Contents
@@ -70,7 +74,7 @@ the **Run** tab and the **Graph** view, then open `out/letters/`.
 | **Script** (middle) | The workflow, top to bottom. White fields are the parameters. `⋮⋮` moves a block, `✕` deletes it, **⚙** opens options. C-shaped blocks (`repeat`, `decide`, …) hold other blocks. |
 | **Blocks / Graph** | Switch the middle area between the block view and a flow graph. After a run the path that was taken is highlighted. |
 | **Assistant** tab | *Find a block*: describe a goal ("remove duplicate emails"). *Selected block*: explanation, parameters and, after a run, a table of the data after this step. *Checks*: problems found while you edit, with one-click fixes. *Usually comes next*: suggestions. |
-| **Run** tab | Status, failure with a plain explanation, variables, the event log, **recent runs** (also those started by events and schedules) and **recent events**. |
+| **Run** tab | Status, failure with a plain explanation, variables, the event log, **output files** (view JSON/CSV/text in the browser, download), **recent runs** (also those started by events and schedules) and **recent events**. |
 | **JSON** tab | The same workflow as JSON. Edit and *Apply*, *Copy* or *Download*. |
 
 **Header:** `id` (file name, letters/digits/`-`/`_`), `name`, **Settings** (description, default error
@@ -315,8 +319,17 @@ Observers only watch: a failing observer never changes a run.
 
 ## 12. Examples
 
+See **[docs/DEMOS.md](docs/DEMOS.md)** for the full demo guide.
+
 | Workflow | Shows |
 |---|---|
+| `demo-1-expenses` + `demo-1b-payout` | expense approval with rules; payout workflow starts by itself on `expenses.approved` |
+| `demo-2-courses` | course registration: My Block reuse, rules "all matches", capacity check |
+| `demo-3-stock` | stock reorder per supplier, runs every 2 minutes |
+| `demo-4-grades` | grading scale as rules, grade distribution, retake list |
+| `demo-5-resilience` | retry, skip, timeout, compensation, outage switch |
+| `demo-6-formats` + `demo-6b-totals` | CSV/JSON/memory, Excel CSV, hand-over through memory and an event |
+| `demo-plugin/` → `demo-7-plugin` | a separate plugin project: new blocks, data source, interceptor, observer |
 | `clean-registrations` | the basic pipeline: read CSV → normalize → validate → dedupe → write JSON |
 | `retry-demo` | `repeat until`, RETRY (succeeds on the 3rd attempt), SKIP |
 | `dunning-run` | rules, grouping, `decide`, letters, retry, undo steps, `emit` |
@@ -610,6 +623,7 @@ a run; side-effect blocks are known (dry run); every block meets `BlockContract`
 | POST | `/runs/{id}/cancel` | cancel (409 if finished) |
 | POST | `/validate` | validate without saving |
 | GET / POST | `/events`, `/events/{name}` | recent events / publish an event (body = payload) |
+| GET | `/files`, `/files/content?path=out/…[&download=1]` | result files below `out/` (nothing outside it) |
 | GET | `/metrics`, `/plugins` | statistics / loaded plugins |
 | GET / PUT / DELETE | `/custom-blocks[/{type}]` | My Blocks (409 on delete while used) |
 | GET | `/assist/search?q=…` | find blocks for a goal |
@@ -648,6 +662,7 @@ java -jar target/flowblocks.jar blocks
 | `AssistantTest` | block search, checks, explanations |
 | `DataBlocksTest` | CSV/JSON blocks |
 | `FlowServerTest` | REST API |
+| `DemosTest` | every demo runs with the documented results, no assistant warnings, file endpoints |
 
 ---
 
@@ -674,7 +689,9 @@ flowblocks/
 ├── workflows/          saved workflows (*.json)
 ├── blocks/             My Blocks (*.json)
 ├── examples/           example data, workflows and a My Block
-├── docs/               screenshots
+├── docs/               screenshots, DEMOS.md (presenter guide)
+├── demo-plugin/        separate plugin project ("another team")
+├── demo-reset.ps1/.sh  reset the demo state
 ├── out/                results of runs (created when needed)
 └── src/
     ├── main/java/at/fhcampus/flowblocks/   (packages: see section 14)
