@@ -1,0 +1,11 @@
+{
+  "type": "my.clean-emails",
+  "label": "clean emails in {list}",
+  "description": "Normalizes e-mail addresses, rejects invalid records and removes duplicates.",
+  "params": [ { "name": "list", "defaultValue": "records", "help": "variable with the records" } ],
+  "steps": [
+    { "id": "normalize", "type": "records.normalize", "params": { "list": "${param:list}", "field": "email", "ops": "trim + lowercase" } },
+    { "id": "validate",  "type": "records.validate",  "params": { "list": "${param:list}", "required": "name, email", "emailFields": "email" } },
+    { "id": "dedupe",    "type": "records.dedupe",    "params": { "list": "${param:list}", "by": "email" } }
+  ]
+}

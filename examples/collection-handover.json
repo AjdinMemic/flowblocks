@@ -1,0 +1,74 @@
+{
+  "id": "collection-handover",
+  "name": "Collection hand-over (Inkasso)",
+  "description": "Choreography example: starts by itself when a dunning run emits 'dunning.finished'. Decides locally which partners go to the collection agency (dunning level 3).",
+  "triggers": [
+    {
+      "on": "dunning.finished"
+    }
+  ],
+  "steps": [
+    {
+      "id": "received",
+      "type": "log",
+      "params": {
+        "message": "Received ${var:dunnings} dunning(s) from '${var:eventSource}' (run date ${var:runDate})"
+      }
+    },
+    {
+      "id": "level3_only",
+      "type": "records.where",
+      "params": {
+        "list": "dunnings",
+        "condition": "level >= 3",
+        "restInto": "staysInDunning"
+      }
+    },
+    {
+      "id": "handover",
+      "type": "decide",
+      "params": {
+        "noMatch": "continue"
+      },
+      "children": [
+        {
+          "id": "has_cases",
+          "type": "decide.when",
+          "params": {
+            "condition": "dunnings > 0"
+          },
+          "children": [
+            {
+              "id": "save_handover",
+              "type": "data.write",
+              "params": {
+                "list": "dunnings",
+                "target": "json:out/collection-handover.json"
+              }
+            },
+            {
+              "id": "log_handover",
+              "type": "log",
+              "params": {
+                "message": "${var:dunnings} partner(s) handed over to the collection agency"
+              }
+            }
+          ]
+        },
+        {
+          "id": "no_cases",
+          "type": "decide.otherwise",
+          "children": [
+            {
+              "id": "log_none",
+              "type": "log",
+              "params": {
+                "message": "No partner reached dunning level 3"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

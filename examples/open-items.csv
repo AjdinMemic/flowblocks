@@ -1,0 +1,11 @@
+item,partner,name,email,amount,currency,dueDate,block
+1000001,1001,Huber Bau GmbH,office@huber-bau.at,1200.00,EUR,2026-12-10,
+1000002,1001,Huber Bau GmbH,office@huber-bau.at,350.00,EUR,2026-11-25,
+1000003,1002,Gruber & Söhne OG,buchhaltung@gruber.at,89.90,EUR,2026-11-10,
+1000004,1002,Gruber & Söhne OG,buchhaltung@gruber.at,410.00,EUR,2026-10-30,
+1000005,1003,Moser Handels KG,,2300.00,EUR,2026-09-30,
+1000006,1003,Moser Handels KG,,150.00,EUR,2026-11-28,
+1000007,1004,Wagner IT e.U.,it@wagner.at,640.00,EUR,2026-10-01,X
+1000008,1005,Café Pichler,office@cafe-pichler.at,4.50,EUR,2026-10-15,
+1000009,1005,Café Pichler,office@cafe-pichler.at,75.00,EUR,2026-11-15,
+1000010,1006,Bauer Elektro GmbH,office@bauer-elektro.at,980.00,EUR,2027-01-05,

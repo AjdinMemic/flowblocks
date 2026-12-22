@@ -1,0 +1,80 @@
+{
+  "id": "retry-demo",
+  "name": "Error policies demo",
+  "description": "Shows a cycle with a guaranteed end (repeat until total >= 30, at most 10 rounds), RETRY (succeeds on 3rd attempt) and SKIP (error recorded, run continues)",
+  "steps": [
+    {
+      "id": "set_total",
+      "type": "var.set",
+      "params": {
+        "name": "total",
+        "value": "0"
+      }
+    },
+    {
+      "id": "loop",
+      "type": "repeat.until",
+      "params": {
+        "condition": "total >= 30",
+        "max": 10,
+        "onLimit": "fail",
+        "counter": "i"
+      },
+      "children": [
+        {
+          "id": "add",
+          "type": "var.change",
+          "params": {
+            "name": "total",
+            "by": 10
+          }
+        },
+        {
+          "id": "tick",
+          "type": "log",
+          "params": {
+            "message": "iteration ${var:i}, total = ${var:total}"
+          }
+        },
+        {
+          "id": "pause",
+          "type": "wait",
+          "params": {
+            "ms": 300
+          }
+        }
+      ]
+    },
+    {
+      "id": "flaky_service",
+      "type": "fail",
+      "params": {
+        "message": "service unavailable",
+        "attempts": 2
+      },
+      "onError": {
+        "action": "RETRY",
+        "retries": 3,
+        "backoffMs": 200,
+        "fallback": "STOP"
+      }
+    },
+    {
+      "id": "optional_step",
+      "type": "fail",
+      "params": {
+        "message": "optional export failed"
+      },
+      "onError": {
+        "action": "SKIP"
+      }
+    },
+    {
+      "id": "done",
+      "type": "log",
+      "params": {
+        "message": "finished with total ${var:total}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+at.fhcampus.flowblocks.blocks.core.CorePack
+at.fhcampus.flowblocks.blocks.data.DataPack
+at.fhcampus.flowblocks.blocks.rules.RulesPack
+at.fhcampus.flowblocks.blocks.dunning.DunningPack
+at.fhcampus.flowblocks.io.IoPlugin

@@ -1,0 +1,283 @@
+{
+  "id": "dunning-run",
+  "name": "Dunning run (Mahnlauf)",
+  "description": "Simplified dunning run modelled on SAP FI-CA: proposal (like FPVA) and activities (like FPVB). A decide block chooses the path after the proposal. If sending fails for good, the history and the letters are deleted again (compensation). At the end the event 'dunning.finished' is emitted; other workflows (e.g. collection-handover) react to it.",
+  "defaultOnError": {
+    "action": "STOP"
+  },
+  "steps": [
+    {
+      "id": "run_date",
+      "type": "var.set",
+      "params": {
+        "name": "runDate",
+        "value": "2026-12-20"
+      }
+    },
+    {
+      "id": "review_limit",
+      "type": "var.set",
+      "params": {
+        "name": "reviewLimit",
+        "value": "10"
+      }
+    },
+    {
+      "id": "phase_1",
+      "type": "log",
+      "params": {
+        "message": "Phase 1: dunning proposal (Mahnvorschlag) for ${var:runDate}"
+      }
+    },
+    {
+      "id": "read_items",
+      "type": "csv.read",
+      "params": {
+        "file": "examples/open-items.csv",
+        "into": "items"
+      }
+    },
+    {
+      "id": "days_overdue",
+      "type": "records.compute",
+      "params": {
+        "list": "items",
+        "field": "daysOverdue",
+        "expression": "daysBetween(dueDate, '${var:runDate}')"
+      }
+    },
+    {
+      "id": "dunning_level",
+      "type": "rules.apply",
+      "params": {
+        "list": "items",
+        "mode": "first match",
+        "rules": [
+          {
+            "name": "Mahnsperre",
+            "when": "block == 'X'",
+            "then": "level = 0; reason = 'dunning block'"
+          },
+          {
+            "name": "Mindestbetrag",
+            "when": "amount < 10",
+            "then": "level = 0; reason = 'below minimum amount'"
+          },
+          {
+            "name": "Stufe 3",
+            "when": "daysOverdue > 60",
+            "then": "level = 3"
+          },
+          {
+            "name": "Stufe 2",
+            "when": "daysOverdue > 30",
+            "then": "level = 2"
+          },
+          {
+            "name": "Stufe 1",
+            "when": "daysOverdue > 14",
+            "then": "level = 1"
+          },
+          {
+            "name": "nicht mahnfähig",
+            "when": "true",
+            "then": "level = 0; reason = 'not overdue long enough'"
+          }
+        ]
+      }
+    },
+    {
+      "id": "select_items",
+      "type": "records.where",
+      "params": {
+        "list": "items",
+        "condition": "level > 0",
+        "restInto": "notDunned"
+      }
+    },
+    {
+      "id": "group_by_partner",
+      "type": "records.group",
+      "params": {
+        "list": "items",
+        "by": "partner",
+        "carry": "name, email",
+        "sum": "amount",
+        "max": "level",
+        "into": "dunnings"
+      }
+    },
+    {
+      "id": "charges",
+      "type": "rules.apply",
+      "params": {
+        "list": "dunnings",
+        "mode": "first match",
+        "rules": [
+          {
+            "name": "Gebühr Stufe 3",
+            "when": "level_max >= 3",
+            "then": "level = 3; fee = 15; total = amount_sum + fee"
+          },
+          {
+            "name": "Gebühr Stufe 2",
+            "when": "level_max >= 2",
+            "then": "level = 2; fee = 5; total = amount_sum + fee"
+          },
+          {
+            "name": "Stufe 1",
+            "when": "true",
+            "then": "level = 1; fee = 0; total = amount_sum"
+          }
+        ]
+      }
+    },
+    {
+      "id": "save_history",
+      "type": "json.write",
+      "params": {
+        "list": "dunnings",
+        "file": "out/dunning-history.json"
+      },
+      "compensate": [
+        {
+          "id": "undo_history",
+          "type": "file.delete",
+          "params": {
+            "path": "out/dunning-history.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "route",
+      "type": "decide",
+      "params": {
+        "noMatch": "fail"
+      },
+      "children": [
+        {
+          "id": "nothing_to_dun",
+          "type": "decide.when",
+          "params": {
+            "condition": "dunnings == 0"
+          },
+          "children": [
+            {
+              "id": "log_nothing",
+              "type": "log",
+              "params": {
+                "message": "No item is due for dunning on ${var:runDate}."
+              }
+            }
+          ]
+        },
+        {
+          "id": "needs_review",
+          "type": "decide.when",
+          "params": {
+            "condition": "dunnings > reviewLimit"
+          },
+          "children": [
+            {
+              "id": "save_proposal",
+              "type": "json.write",
+              "params": {
+                "list": "dunnings",
+                "file": "out/proposal-for-review.json"
+              }
+            },
+            {
+              "id": "log_review",
+              "type": "log",
+              "params": {
+                "message": "${var:dunnings} dunnings exceed the review limit of ${var:reviewLimit}: please review out/proposal-for-review.json before the activity run."
+              }
+            }
+          ]
+        },
+        {
+          "id": "activity_run",
+          "type": "decide.otherwise",
+          "children": [
+            {
+              "id": "phase_2",
+              "type": "log",
+              "params": {
+                "message": "Phase 2: dunning activities (Mahnaktivitäten) for ${var:dunnings} partner(s)"
+              }
+            },
+            {
+              "id": "letters",
+              "type": "dunning.letters",
+              "params": {
+                "list": "dunnings",
+                "folder": "out/letters",
+                "date": "${var:runDate}"
+              },
+              "compensate": [
+                {
+                  "id": "undo_letters",
+                  "type": "file.delete",
+                  "params": {
+                    "path": "out/letters"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "send",
+              "type": "dunning.send",
+              "params": {
+                "list": "letters",
+                "channel": "email",
+                "failFirst": 1
+              },
+              "onError": {
+                "action": "RETRY",
+                "retries": 2,
+                "backoffMs": 300,
+                "fallback": "STOP"
+              }
+            },
+            {
+              "id": "report_excluded",
+              "type": "if",
+              "params": {
+                "variable": "notDunned",
+                "operator": ">",
+                "value": "0"
+              },
+              "children": [
+                {
+                  "id": "save_excluded",
+                  "type": "json.write",
+                  "params": {
+                    "list": "notDunned",
+                    "file": "out/not-dunned.json"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "save_send_log",
+              "type": "json.write",
+              "params": {
+                "list": "sent",
+                "file": "out/send-log.json"
+              }
+            },
+            {
+              "id": "announce",
+              "type": "emit",
+              "params": {
+                "name": "dunning.finished",
+                "payload": "dunnings, runDate"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

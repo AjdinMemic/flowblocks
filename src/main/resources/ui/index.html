@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FlowBlocks</title>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /*
+   * Colour rules: surfaces are neutral. Colour carries meaning only:
+   *   block categories  control = violet, variables = teal, data = blue, rules = magenta,
+ *                     dunning = indigo, my blocks = charcoal, debug = grey
+   *   status            ok = green, failed/error = red, warning/skipped = amber, running = dashed ink
+   * Category colours never use green, red or amber, so a status colour is never mistaken for a block type.
+   */
+  :root {
+    --ink: #1c1f26; --muted: #6b7280; --faint: #9aa1ad; --line: #e4e6eb; --bg: #f6f7f9; --panel: #fff;
+    --ok: #15803d; --bad: #c62828; --warn: #b45309;
+    --ok-bg: #edf7f0; --bad-bg: #fcefef; --warn-bg: #fdf5e9;
+    --c-control: #7c4ddb; --c-variables: #0f7f80; --c-data: #2f6fd0; --c-rules: #b0368a;
+    --c-dunning: #33409a; --c-my: #3d4048; --c-debug: #7a828e;
+    --edge: #1c1f26; --bw: 1.5px;
+    --radius: 6px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); height: 100vh; display: flex; flex-direction: column; }
+  code, .mono { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 12px; }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: var(--radius); padding: 5px 12px; }
+  button:hover:not(:disabled) { border-color: #c9cdd4; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.run { background: var(--ok); border-color: var(--ok); color: #fff; }
+  button.stop { color: var(--bad); }
+  button.link { border: 0; background: none; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+  input, select { font: inherit; color: var(--ink); }
+
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 9px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; font-weight: 650; margin: 0 14px 0 0; letter-spacing: .2px; }
+  header .field { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  header button { white-space: nowrap; }
+  header > select { max-width: 150px; }
+  header .field input, header .field select, header > select { border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; background: var(--panel); }
+  header #wfId { width: 130px; } header #wfName { width: 170px; }
+  .spacer { flex: 1; }
+
+  main { flex: 1; display: grid; grid-template-columns: 230px 1fr 370px; min-height: 0; }
+
+  /* palette */
+  #palette { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 12px; }
+  #palette.trash { background: var(--bad-bg); }
+  #filter { width: 100%; border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 8px; margin-bottom: 4px; }
+  .cat { font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; display: flex; align-items: center; gap: 6px; }
+  .cat i { width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
+  .pblock { background: var(--c); color: #fff; padding: 6px 9px; border: var(--bw) solid var(--edge); border-radius: var(--radius); margin: 4px 0; cursor: grab; font-size: 13px; user-select: none; display: flex; gap: 6px; align-items: start; }
+  .pblock .lbl { flex: 1; }
+  .pblock .acts { display: flex; gap: 3px; }
+  .pblock .acts button { border: 0; background: rgba(255,255,255,.18); color: #fff; padding: 0 6px; font-size: 11px; border-radius: 4px; }
+  .pblock:active { cursor: grabbing; }
+
+  /* script area */
+  #canvasWrap { overflow: auto; padding: 24px 28px 140px; }
+  .start { display: inline-block; font-size: 12px; color: var(--muted); border: 1px dashed #c9cdd4; border-radius: var(--radius); padding: 4px 10px; margin-bottom: 4px; }
+  .block { width: max-content; min-width: 250px; max-width: 100%; color: #fff; }
+  .block > .row, .block > .foot { background: var(--c); }
+  .block > .row { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 2px; border: var(--bw) solid var(--edge); border-radius: var(--radius); flex-wrap: wrap; cursor: pointer; }
+  .block.container > .row, .block.has-panel > .row { border-radius: var(--radius) var(--radius) 0 0; }
+  /* C-shaped blocks: the arm overlaps the row/foot borders so the outline reads as one shape */
+  .block > .mouth { position: relative; z-index: 1; border-left: 14px solid var(--c); margin: calc(var(--bw) * -1) 0 calc(var(--bw) * -1) var(--bw); box-shadow: calc(var(--bw) * -1) 0 0 var(--edge); min-height: 27px; padding: 3px 0 3px 6px; }
+  .block > .mouth::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--bw); background: var(--edge); }
+  .block > .foot { height: 13px; width: 110px; border: var(--bw) solid var(--edge); border-radius: 0 0 var(--radius) var(--radius); }
+  .row input.expr { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 12px; }
+  .rules { background: var(--panel); color: var(--ink); border: var(--bw) solid var(--edge); border-top: 0; border-radius: 0 0 var(--radius) var(--radius); padding: 8px 10px; width: min(760px, 100%); }
+  .rules table { border-collapse: collapse; width: 100%; }
+  .rules th { text-align: left; font-size: 11px; font-weight: 600; color: var(--muted); padding: 0 4px 4px; }
+  .rules td { padding: 2px 4px; vertical-align: middle; }
+  .rules th:nth-child(2) { width: 22%; } .rules th:nth-child(3) { width: 32%; } .rules th:nth-child(4) { width: 46%; }
+  .rules td.n { width: 22px; color: var(--faint); font-size: 12px; text-align: right; }
+  .rules input { width: 100%; border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; font: 12px ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+  .rules input.name { font-family: inherit; }
+  .rules .acts { white-space: nowrap; width: 1%; }
+  .rules .acts button, .rules .add { font-size: 12px; padding: 1px 7px; }
+  .rules .foot-line { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+  .grip { cursor: grab; padding: 0 4px; opacity: .7; letter-spacing: -2px; user-select: none; }
+  .row input, .row select { font-size: 13px; border: 0; border-radius: 4px; padding: 2px 7px; min-width: 40px; background: #fff; }
+  .row .tool { border: 0; background: rgba(255,255,255,.18); color: #fff; padding: 1px 7px; font-size: 12px; border-radius: 4px; }
+  .row .tool:hover { background: rgba(255,255,255,.32); }
+  .badge { width: 16px; height: 16px; border-radius: 50%; background: #fff; font: 700 11px/16px system-ui; text-align: center; }
+  .badge.warn { color: var(--warn); } .badge.bad { color: var(--bad); }
+  .block.selected > .row { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--ink); }
+  .block.off > .row, .block.off > .foot, .block.off > .mouth { opacity: .45; }
+  .block.s-running > .row { outline: 2px dashed var(--ink); outline-offset: 2px; }
+  .block.s-ok > .row { outline: 2px solid var(--ok); outline-offset: 2px; }
+  .block.s-failed > .row { outline: 2px solid var(--bad); outline-offset: 2px; }
+  .block.s-skipped > .row { outline: 2px dashed var(--warn); outline-offset: 2px; }
+  .details { background: var(--panel); color: var(--ink); border: var(--bw) solid var(--edge); border-top: 0; padding: 8px 10px; font-size: 12px; display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; align-items: center; max-width: 440px; }
+  .details input, .details select { padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; }
+  .drop { height: 7px; border-radius: 3px; }
+  .drop.empty { height: 24px; border: 1px dashed #c9cdd4; color: var(--faint); font-size: 12px; display: flex; align-items: center; padding-left: 8px; }
+  .drop.over { height: 26px; background: #eef0f3; outline: 1px dashed var(--ink); }
+
+  /* side panel */
+  aside { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 8px; }
+  .tabs button { border: 0; border-radius: 0; background: none; padding: 10px 10px 9px; color: var(--muted); }
+  .tabs button.active { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
+  .tabs .count { font-size: 11px; color: var(--warn); margin-left: 3px; }
+  .tab { flex: 1; overflow: auto; padding: 14px; display: none; min-height: 0; }
+  .tab.active { display: flex; flex-direction: column; gap: 16px; }
+  h2 { font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  .muted { color: var(--muted); } .small { font-size: 12px; }
+  #ask { width: 100%; border: 1px solid var(--line); border-radius: var(--radius); padding: 7px 9px; }
+  #ask:focus, #filter:focus { outline: 2px solid var(--ink); outline-offset: -1px; }
+  .result { border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: var(--radius); padding: 8px 10px; margin-top: 8px; }
+  .result .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .result .name { font-weight: 600; }
+  .example { background: var(--bg); border-radius: 4px; padding: 4px 7px; margin-top: 6px; word-break: break-word; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 9px; }
+  .chip i { width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
+  .hint { border-left: 3px solid var(--faint); padding: 5px 9px; margin: 6px 0; font-size: 13px; background: var(--bg); border-radius: 0 4px 4px 0; }
+  .hint.WARNING { border-color: var(--warn); background: var(--warn-bg); }
+  .hint.ERROR { border-color: var(--bad); background: var(--bad-bg); }
+  .hint .where { font-size: 12px; color: var(--muted); }
+  .hint button { margin-top: 5px; font-size: 12px; padding: 2px 8px; }
+  .params { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 12px; margin-top: 8px; }
+  .params code { color: var(--ink); }
+  .ok-line { color: var(--ok); font-size: 13px; }
+
+  /* run tab */
+  #status { font-weight: 600; } #status.SUCCEEDED { color: var(--ok); } #status.FAILED { color: var(--bad); } #status.CANCELLED { color: var(--warn); }
+  .box { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; font-size: 13px; }
+  .box.bad { border-color: var(--bad); background: var(--bad-bg); } .box.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .vars td { padding: 1px 10px 1px 0; }
+  .ev { font-size: 12px; padding: 3px 8px; border-left: 2px solid var(--line); margin: 2px 0; word-break: break-word; }
+  .ev .t { font-weight: 600; } .ev .p { color: var(--muted); }
+  .ev.STEP_SUCCEEDED, .ev.RUN_SUCCEEDED { border-color: var(--ok); }
+  .ev.STEP_FAILED, .ev.RUN_FAILED { border-color: var(--bad); }
+  .ev.STEP_RETRY, .ev.STEP_SKIPPED, .ev.RUN_CANCELLED { border-color: var(--warn); }
+  textarea { flex: 1; min-height: 300px; width: 100%; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; resize: none; }
+  dialog { border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; width: 480px; color: var(--ink); }
+  dialog::backdrop { background: rgba(20, 22, 28, .35); }
+  dialog h3 { margin: 0 0 4px; font-size: 15px; }
+  dialog label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 3px; }
+  dialog input { width: 100%; border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 8px; }
+  dialog .prow { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 6px; align-items: center; margin: 4px 0; font-size: 13px; }
+  dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .viewbar { display: inline-flex; margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--panel); }
+  .viewbar button { border: 0; border-radius: 0; padding: 4px 14px; color: var(--muted); }
+  .viewbar button.active { background: var(--ink); color: #fff; }
+  #graphBox { margin-top: 10px; }
+  #graphBox svg { display: block; }
+  #graphBox .node { cursor: pointer; }
+  #graphBox text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 4px; }
+  .undo { margin: 0 0 0 18px; border: var(--bw) dashed var(--edge); border-top: 0; border-radius: 0 0 var(--radius) var(--radius); padding: 4px 8px 6px; background: #fbfbfc; width: max-content; min-width: 230px; }
+  .undo > .hd { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 10px; }
+  .preview { overflow: auto; max-height: 260px; margin-top: 8px; border: 1px solid var(--line); border-radius: 4px; }
+  .preview table { border-collapse: collapse; font-size: 11px; }
+  .preview th, .preview td { padding: 2px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  .preview th { background: var(--bg); position: sticky; top: 0; }
+  .run-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 4px 6px; border-left: 3px solid var(--line); margin: 2px 0; cursor: pointer; }
+  .run-row:hover { background: var(--bg); }
+  .run-row.SUCCEEDED { border-color: var(--ok); } .run-row.FAILED { border-color: var(--bad); } .run-row.CANCELLED { border-color: var(--warn); }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 8px 14px; border-radius: var(--radius); opacity: 0; transition: opacity .15s; pointer-events: none; font-size: 13px; }
+  #toast.show { opacity: 1; } #toast.bad { background: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>FlowBlocks</h1>
+  <label class="field">id <input id="wfId" spellcheck="false"></label>
+  <label class="field">name <input id="wfName"></label>
+  <button id="settingsBtn" title="Description, default error policy and triggers of this workflow">Settings</button>
+  <span class="spacer"></span>
+  <select id="loadSel"><option value="">Open…</option></select>
+  <button id="newBtn">New</button>
+  <button id="undoBtn" title="Undo (Ctrl+Z)" disabled>↶</button>
+  <button id="redoBtn" title="Redo (Ctrl+Y)" disabled>↷</button>
+  <button id="asBlockBtn" title="Turn this workflow into your own reusable block">Save as block</button>
+  <button id="saveBtn">Save</button>
+  <label class="field" title="Compute everything, but skip blocks that write files, send messages or emit events"><input type="checkbox" id="dryRun"> dry run</label>
+  <button id="runBtn" class="run" title="Save and run (Ctrl+Enter)">Run</button>
+  <button id="stopBtn" class="stop" disabled>Stop</button>
+  <button id="helpBtn" title="Help and keyboard shortcuts">?</button>
+</header>
+
+<main>
+  <div id="palette" title="Drag blocks into the script. Drop a block here to delete it.">
+    <input id="filter" placeholder="Filter blocks">
+    <div id="paletteList"></div>
+  </div>
+  <div id="canvasWrap">
+    <div class="viewbar"><button data-view="blocks" class="active">Blocks</button><button data-view="graph">Graph</button></div>
+    <div id="canvas"></div>
+    <div id="graphView" hidden>
+      <div class="small muted" style="margin-bottom:6px">Branches split at a diamond and join at a dot; loops have a dashed edge back. After a run, the path that was taken is highlighted. Click a step to select it.</div>
+      <div class="legend"><span><i style="border-color:var(--ok)"></i>taken / ok</span><span><i style="border-color:var(--bad)"></i>failed</span><span><i style="border-color:var(--warn)"></i>skipped</span><span><i style="border-color:#c9cdd4"></i>not taken</span></div>
+      <div id="graphBox"></div>
+    </div>
+  </div>
+  <aside>
+    <div class="tabs">
+      <button data-tab="assistTab" class="active">Assistant<span class="count" id="hintCount"></span></button>
+      <button data-tab="runTab">Run</button>
+      <button data-tab="jsonTab">JSON</button>
+    </div>
+
+    <div class="tab active" id="assistTab">
+      <section>
+        <h2>Find a block</h2>
+        <input id="ask" placeholder="Describe what you want to do, e.g. remove duplicate emails" autocomplete="off">
+        <div id="results"></div>
+      </section>
+      <section id="aboutSec" hidden>
+        <h2>Selected block</h2>
+        <div id="about"></div>
+      </section>
+      <section>
+        <h2>Checks</h2>
+        <div id="checks"></div>
+      </section>
+      <section id="nextSec" hidden>
+        <h2>Usually comes next</h2>
+        <div class="chips" id="next"></div>
+        <div class="small muted" style="margin-top:6px" id="nextWhere"></div>
+      </section>
+    </div>
+
+    <div class="tab" id="runTab">
+      <div>Status: <span id="status">not run yet</span> <span id="duration" class="muted"></span> <span id="origin" class="small muted"></span></div>
+      <div id="problems"></div>
+      <div id="vars"></div>
+      <div id="events"></div>
+      <section>
+        <h2>Recent runs <button class="link small" id="refreshRuns">refresh</button></h2>
+        <div class="small muted" style="margin-bottom:4px">Also runs started by events and schedules. Click one to see it.</div>
+        <div id="recentRuns"></div>
+      </section>
+      <section>
+        <h2>Recent events</h2>
+        <div id="recentEvents"></div>
+      </section>
+    </div>
+
+    <div class="tab" id="jsonTab">
+      <div class="small muted">The same workflow as definition. Edit it and press Apply to load it into the editor.</div>
+      <textarea id="json" class="mono" spellcheck="false"></textarea>
+      <div><button id="applyJson">Apply</button> <button id="copyJson">Copy</button> <button id="downloadJson">Download</button></div>
+    </div>
+  </aside>
+</main>
+<dialog id="blockDlg">
+  <form method="dialog" id="blockForm">
+    <h3>Save workflow as block</h3>
+    <div class="small muted">The steps of this workflow become one new block in the palette under "my blocks".</div>
+    <label for="bType">Block id</label>
+    <input id="bType" placeholder="my.clean-emails" required pattern="my[.][a-z0-9]+(-[a-z0-9]+)*">
+    <label for="bLabel">Label (use {name} for parameters)</label>
+    <input id="bLabel" placeholder="clean emails in {list}" required>
+    <label for="bDesc">Description</label>
+    <input id="bDesc" placeholder="What the block does, in one sentence">
+    <label>Parameters</label>
+    <div id="bParams"></div>
+    <div class="buttons"><button type="button" id="bCancel">Cancel</button><button type="submit" class="run" id="bSave">Save block</button></div>
+  </form>
+</dialog>
+<dialog id="settingsDlg">
+  <form method="dialog" id="settingsForm">
+    <h3>Workflow settings</h3>
+    <label for="sDesc">Description</label>
+    <input id="sDesc" placeholder="What this workflow does">
+    <label for="sPolicy">If a step fails (default for all steps)</label>
+    <select id="sPolicy"><option value="STOP">STOP: end the run</option><option value="SKIP">SKIP: record and continue</option></select>
+    <label>Triggers: start this workflow automatically (after saving)</label>
+    <div id="sTriggers"></div>
+    <div style="margin-top:6px"><button type="button" id="addEventTrigger">+ on event</button> <button type="button" id="addTimeTrigger">+ every interval</button></div>
+    <div class="small muted" style="margin-top:6px">"on event" starts the workflow when another workflow emits this event (block "emit"); a final * matches a prefix, e.g. dunning.*. "every" accepts 30s, 5m, 1h.</div>
+    <div class="buttons"><button type="button" id="sCancel">Cancel</button><button type="submit" class="run">Apply</button></div>
+  </form>
+</dialog>
+<dialog id="helpDlg">
+  <h3>FlowBlocks in one minute</h3>
+  <ol class="small" style="padding-left:18px;line-height:1.6">
+    <li>Drag blocks from the palette into the script (or double-click them). Blocks run top to bottom.</li>
+    <li>Fill in the white fields. Click a block to see its explanation and, after a run, its data.</li>
+    <li>⚙ on a block: error policy (STOP / SKIP / RETRY), timeout, undo steps, more parameters.</li>
+    <li>Run. Outlines show the result of each step; the Run tab has the log, the Graph view the path taken.</li>
+    <li>The Assistant finds blocks for a goal ("remove duplicates") and checks the workflow while you edit.</li>
+  </ol>
+  <h3 style="margin-top:12px">Keyboard</h3>
+  <table class="small vars">
+    <tr><td><code>Ctrl+Enter</code></td><td>save and run</td></tr>
+    <tr><td><code>Ctrl+S</code></td><td>save</td></tr>
+    <tr><td><code>Ctrl+Z</code> / <code>Ctrl+Y</code></td><td>undo / redo</td></tr>
+    <tr><td><code>Ctrl+D</code></td><td>duplicate the selected block</td></tr>
+    <tr><td><code>Delete</code></td><td>delete the selected block</td></tr>
+    <tr><td><code>Esc</code></td><td>deselect</td></tr>
+  </table>
+  <div class="buttons"><button type="button" onclick="document.getElementById('helpDlg').close()">Close</button></div>
+</dialog>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const CATEGORY_VAR = { control: "--c-control", variables: "--c-variables", data: "--c-data", rules: "--c-rules", dunning: "--c-dunning", "my blocks": "--c-my", debug: "--c-debug" };
+const CATEGORY_ORDER = ["control", "variables", "data", "rules", "dunning", "my blocks", "debug"];
+const colorOf = cat => CATEGORY_VAR[cat] ? `var(${CATEGORY_VAR[cat]})` : "#5b6472";
+const $ = id => document.getElementById(id);
+
+let specs = {};            // type -> BlockSpec
+let wf = null;             // workflow being edited
+let selectedId = null;     // selected step id
+let currentRun = null, pollTimer = null, checkTimer = null, askTimer = null;
+let blockHints = {};       // step id -> "warn" | "bad"
+const openDetails = new Set();
+
+const EXAMPLE = {
+  id: "clean-registrations", name: "Clean registrations", defaultOnError: { action: "STOP" },
+  steps: [
+    { id: "read", type: "csv.read", params: { file: "examples/registrations.csv" } },
+    { id: "normalize", type: "records.normalize", params: { field: "email", ops: "trim + lowercase" } },
+    { id: "validate", type: "records.validate", params: { required: "name, email", emailFields: "email" } },
+    { id: "dedupe", type: "records.dedupe", params: { by: "email" } },
+    { id: "write", type: "json.write", params: { list: "records", file: "out/clean_registrations.json" } }
+  ]
+};
+
+// ------------------------------------------------------------------ helpers
+async function api(method, path, body) {
+  const res = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) { const e = new Error((data && data.error) || res.statusText); e.data = data; throw e; }
+  return data;
+}
+function toast(msg, bad) { const t = $("toast"); t.textContent = msg; t.className = "show" + (bad ? " bad" : ""); clearTimeout(t._h); t._h = setTimeout(() => t.className = "", 2400); }
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+/** Short name for buttons, e.g. "keep records in {list} where ..." -> "keep records". */
+const shortName = type => specs[type] ? specs[type].label.split("{")[0].split(",")[0].trim().replace(/\s+(in|to|with|by|into|for)$/, "").replace(/:$/, "") : type;
+const plainLabel = type => specs[type] ? specs[type].label.replace(/\s*\{\w+\}\s*/g, " … ").replace(/(\s…\s*)+/g, " … ").trim() : type;
+
+// ------------------------------------------------------------------ model
+function normalize(def) {
+  const fix = s => ({ id: s.id, type: s.type, params: { ...(s.params || {}) }, enabled: s.enabled !== false, onError: s.onError || null,
+    children: (s.children || []).map(fix), timeoutMs: s.timeoutMs || null, compensate: s.compensate ? s.compensate.map(fix) : null });
+  return { id: def.id || "", name: def.name || "", description: def.description, defaultOnError: def.defaultOnError || { action: "STOP" },
+    triggers: def.triggers || [], steps: (def.steps || []).map(fix) };
+}
+function toDefinition() {
+  const out = s => {
+    const o = { id: s.id, type: s.type };
+    const params = Object.fromEntries(Object.entries(s.params).filter(([, v]) => v !== "" && v != null));
+    if (Object.keys(params).length) o.params = params;
+    if (!s.enabled) o.enabled = false;
+    if (s.onError) o.onError = s.onError;
+    if (s.children.length) o.children = s.children.map(out);
+    if (s.timeoutMs) o.timeoutMs = s.timeoutMs;
+    if (s.compensate && s.compensate.length) o.compensate = s.compensate.map(out);
+    return o;
+  };
+  const def = { id: wf.id, name: wf.name, description: wf.description, defaultOnError: wf.defaultOnError, steps: wf.steps.map(out) };
+  if (wf.triggers && wf.triggers.length) def.triggers = wf.triggers;
+  return def;
+}
+const nested = s => s.children.concat(s.compensate || []);
+function allSteps(list = wf.steps, acc = []) { for (const s of list) { acc.push(s); allSteps(nested(s), acc); } return acc; }
+function locate(id, list = wf.steps) {
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].id === id) return { list, index: i, step: list[i] };
+    const r = locate(id, list[i].children) || (list[i].compensate && locate(id, list[i].compensate)); if (r) return r;
+  }
+  return null;
+}
+/** Drop targets: "root", a container's id (its children) or "comp:<id>" (its undo steps). */
+const listOf = key => key === "root" ? wf.steps : key.startsWith("comp:") ? locate(key.slice(5)).step.compensate : locate(key).step.children;
+const contains = (step, id) => nested(step).some(c => c.id === id || contains(c, id));
+function newId(type) {
+  const base = type.split(".").pop().replace(/\W/g, "_"), ids = new Set(allSteps().map(s => s.id));
+  let n = 1; while (ids.has(base + "_" + n)) n++; return base + "_" + n;
+}
+function makeStep(type) {
+  const step = { id: newId(type), type, params: {}, enabled: true, onError: null, children: [] };
+  specs[type].params.forEach(p => { if (p.defaultValue != null) step.params[p.name] = String(p.defaultValue); });
+  if (type === "decide" && specs["decide.when"] && specs["decide.otherwise"]) {   // start with a ready-to-fill shape
+    const when = makeStep("decide.when"), other = makeStep("decide.otherwise");
+    other.id = when.id.replace("when", "otherwise");
+    step.children = [when, other];
+  }
+  return step;
+}
+
+/** Adds a block after the selected one (or at the end) and selects it. */
+function addBlock(type) {
+  const step = makeStep(type);
+  const sel = selectedId && locate(selectedId);
+  if (sel) sel.list.splice(sel.index + 1, 0, step); else wf.steps.push(step);
+  selectedId = step.id;
+  changed();
+  document.querySelector(`.block[data-id="${CSS.escape(step.id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  toast("Added " + shortName(type));
+}
+
+// ------------------------------------------------------------------ palette
+function renderPalette() {
+  const q = $("filter").value.trim().toLowerCase();
+  const list = $("paletteList"); list.innerHTML = "";
+  const byCat = {};
+  Object.values(specs).forEach(s => {
+    const hay = (s.label + " " + s.type + " " + (s.doc?.tags || []).join(" ")).toLowerCase();
+    if (!q || hay.includes(q)) (byCat[s.category] ||= []).push(s);
+  });
+  const cats = Object.keys(byCat).sort((a, b) => (CATEGORY_ORDER.indexOf(a) + 99) % 99 - (CATEGORY_ORDER.indexOf(b) + 99) % 99);
+  for (const cat of cats) { const items = byCat[cat];
+    const h = el("div", "cat"); h.style.setProperty("--c", colorOf(cat)); h.append(el("i"), cat); list.append(h);
+    for (const s of items) {
+      const b = el("div", "pblock");
+      b.append(el("span", "lbl", s.label.replace(/\{(\w+)\}/g, "[$1]")));
+      if (cat === "my blocks") {
+        const acts = el("span", "acts");
+        const edit = el("button", "", "✎"); edit.title = "Open the steps of this block for editing";
+        const del = el("button", "", "✕"); del.title = "Delete this block";
+        edit.onclick = e => { e.stopPropagation(); editCustomBlock(s.type); };
+        del.onclick = e => { e.stopPropagation(); deleteCustomBlock(s.type); };
+        acts.append(edit, del); b.append(acts);
+      }
+      b.style.setProperty("--c", colorOf(cat)); b.draggable = true; b.title = s.doc?.summary || s.description;
+      b.addEventListener("dragstart", e => { dragKind = "new"; e.dataTransfer.setData("text/plain", "new:" + s.type); });
+      b.addEventListener("dblclick", () => addBlock(s.type));
+      list.append(b);
+    }
+  }
+  if (!Object.keys(byCat).length) list.append(el("div", "small muted", "No block matches. Try the assistant on the right."));
+}
+let dragKind = null;
+document.addEventListener("dragend", () => dragKind = null);
+const pal = $("palette");
+pal.addEventListener("dragover", e => { if (dragKind === "move") { e.preventDefault(); pal.classList.add("trash"); } });
+pal.addEventListener("dragleave", () => pal.classList.remove("trash"));
+pal.addEventListener("drop", e => {
+  e.preventDefault(); pal.classList.remove("trash");
+  const d = e.dataTransfer.getData("text/plain");
+  if (d.startsWith("move:")) removeStep(d.slice(5));
+});
+
+// ------------------------------------------------------------------ script area
+function render() {
+  const c = $("canvas"); c.innerHTML = "";
+  c.append(el("div", "start", "when Run is pressed"));
+  const stack = el("div"); c.append(stack);
+  renderList(wf.steps, "root", stack);
+  $("wfId").value = wf.id; $("wfName").value = wf.name;
+
+  updateJson(); renderAbout();
+}
+function renderList(list, key, parent) {
+  list.forEach((s, i) => { parent.append(dropZone(key, i, false)); parent.append(renderBlock(s)); });
+  parent.append(dropZone(key, list.length, list.length === 0));
+}
+function dropZone(key, index, empty) {
+  const z = el("div", "drop" + (empty ? " empty" : ""));
+  if (empty) z.textContent = key === "root" ? "Drag blocks here, or ask the assistant" : "Drop blocks inside";
+  z.addEventListener("dragover", e => { e.preventDefault(); z.classList.add("over"); });
+  z.addEventListener("dragleave", () => z.classList.remove("over"));
+  z.addEventListener("drop", e => { e.preventDefault(); e.stopPropagation(); z.classList.remove("over"); insert(e.dataTransfer.getData("text/plain"), key, index); });
+  return z;
+}
+function insert(data, key, index) {
+  let step;
+  if (data.startsWith("new:")) step = makeStep(data.slice(4));
+  else if (data.startsWith("move:")) {
+    const r = locate(data.slice(5)); if (!r) return;
+    const target = key.startsWith("comp:") ? key.slice(5) : key;
+    if (key !== "root" && (target === r.step.id || contains(r.step, target))) { toast("A block cannot be moved into itself", true); return; }
+    if (r.list === listOf(key) && r.index < index) index--;
+    r.list.splice(r.index, 1); step = r.step;
+  } else return;
+  listOf(key).splice(index, 0, step);
+  selectedId = step.id;
+  changed();
+}
+function removeStep(id) {
+  const r = locate(id); if (!r) return;
+  r.list.splice(r.index, 1);
+  if (selectedId === id || (selectedId && !locate(selectedId))) selectedId = null;
+  changed();
+}
+
+function renderBlock(s) {
+  const spec = specs[s.type];
+  const b = el("div", "block" + (spec?.container ? " container" : "") + (s.enabled ? "" : " off") + (s.id === selectedId ? " selected" : ""));
+  b.dataset.id = s.id;
+  b.style.setProperty("--c", spec ? colorOf(spec.category) : "#5b6472");
+  const row = el("div", "row"); b.append(row);
+  row.addEventListener("click", e => { if (e.target === row || e.target.classList.contains("lbl")) select(s.id); });
+
+  const grip = el("span", "grip", "⋮⋮"); grip.draggable = true; grip.title = "Drag to move. Drop on the palette to delete.";
+  grip.addEventListener("dragstart", e => { dragKind = "move"; e.dataTransfer.setData("text/plain", "move:" + s.id); e.dataTransfer.setDragImage(b, 10, 10); });
+  row.append(grip);
+  if (!spec) { row.append(el("span", "lbl", `unknown block "${s.type}"`)); return b; }
+
+  const inLabel = new Set();
+  for (const part of spec.label.split(/(\{\w+\})/)) {
+    const m = part.match(/^\{(\w+)\}$/);
+    if (m) { const p = spec.params.find(x => x.name === m[1]); if (p) { inLabel.add(p.name); row.append(paramInput(s, p)); } }
+    else if (part.trim()) row.append(el("span", "lbl", part.trim()));
+  }
+  if (blockHints[s.id]) { const badge = el("span", "badge " + blockHints[s.id], "!"); badge.title = "See the Assistant tab"; row.append(badge); }
+  const gear = el("button", "tool", "⚙"); gear.title = "Options: error policy, enable/disable, more parameters";
+  const del = el("button", "tool", "✕"); del.title = "Delete block";
+  row.append(gear, del);
+  del.onclick = () => removeStep(s.id);
+
+  const rulesParam = spec.params.find(p => p.type === "RULES");
+  if (rulesParam) { b.classList.add("has-panel"); b.append(rulesEditor(s, rulesParam)); }
+
+  const det = el("div", "details"); det.hidden = !openDetails.has(s.id);
+  gear.onclick = () => { det.hidden = !det.hidden; det.hidden ? openDetails.delete(s.id) : openDetails.add(s.id); };
+  buildDetails(det, s, spec, inLabel);
+  b.append(det);
+
+  if (spec.container) {
+    const mouth = el("div", "mouth"); b.append(mouth);
+    renderList(s.children, s.id, mouth);
+    b.append(el("div", "foot"));
+  }
+  if (Array.isArray(s.compensate)) {
+    const undo = el("div", "undo");
+    const hd = el("div", "hd"); hd.append(el("span", "", "undo if a later step fails:"));
+    const rm = el("button", "link small", "remove"); rm.onclick = () => { s.compensate = null; changed(); }; hd.append(rm);
+    undo.append(hd); renderList(s.compensate, "comp:" + s.id, undo); b.append(undo);
+  }
+  return b;
+}
+
+function buildDetails(det, s, spec, inLabel) {
+  det.append(el("span", "", "step id"));
+  const idIn = el("input"); idIn.value = s.id;
+  idIn.onchange = () => {
+    const v = idIn.value.trim();
+    if (!v || (v !== s.id && allSteps().some(x => x.id === v))) { toast("Step id must be unique and not empty", true); idIn.value = s.id; return; }
+    if (openDetails.delete(s.id)) openDetails.add(v);
+    if (selectedId === s.id) selectedId = v;
+    s.id = v; changed();
+  };
+  det.append(idIn);
+  det.append(el("span", "", "enabled"));
+  const en = el("input"); en.type = "checkbox"; en.checked = s.enabled;
+  en.onchange = () => { s.enabled = en.checked; changed(); }; det.append(en);
+
+  det.append(el("span", "", "on error"));
+  const pol = el("select");
+  [["", "workflow default"], ["STOP", "STOP: end the run"], ["SKIP", "SKIP: continue"], ["RETRY", "RETRY: try again"]].forEach(([v, t]) => pol.append(new Option(t, v)));
+  pol.value = s.onError?.action || ""; det.append(pol);
+  const retryBox = el("span"); retryBox.style.gridColumn = "1 / -1";
+  const num = (v, w) => Object.assign(el("input"), { type: "number", min: 0, value: v, style: `width:${w}px` });
+  const retries = num(s.onError?.retries ?? 2, 55), backoff = num(s.onError?.backoffMs ?? 500, 70);
+  const fb = el("select"); ["STOP", "SKIP"].forEach(o => fb.append(new Option(o, o))); fb.value = s.onError?.fallback || "STOP";
+  retryBox.append("retries ", retries, " wait ms ", backoff, " then ", fb);
+  const sync = () => {
+    retryBox.hidden = pol.value !== "RETRY";
+    s.onError = !pol.value ? null : pol.value === "RETRY" ? { action: "RETRY", retries: +retries.value, backoffMs: +backoff.value, fallback: fb.value } : { action: pol.value };
+    changed(false);
+  };
+  [pol, retries, backoff, fb].forEach(x => x.onchange = sync);
+  retryBox.hidden = pol.value !== "RETRY"; det.append(retryBox);
+  if (!spec.container) {
+    det.append(el("span", "", "timeout ms"));
+    const to = Object.assign(el("input"), { type: "number", min: 1, placeholder: "none", value: s.timeoutMs ?? "", style: "width:90px" });
+    to.title = "The step fails if it runs longer (then the error policy applies)";
+    to.onchange = () => { s.timeoutMs = to.value ? +to.value : null; changed(false); };
+    det.append(to);
+  }
+  det.append(el("span", "", "undo steps"));
+  const comp = el("button", "", Array.isArray(s.compensate) ? "shown below the block" : "+ add undo steps");
+  comp.title = "Steps that undo this block's effect if a later step makes the run fail (saga)";
+  comp.disabled = Array.isArray(s.compensate);
+  comp.onclick = () => { s.compensate = []; changed(); };
+  det.append(comp);
+  for (const p of spec.params.filter(p => !inLabel.has(p.name) && p.type !== "RULES")) { det.append(el("span", "", p.name)); det.append(paramInput(s, p)); }
+}
+
+function paramInput(s, p) {
+  let input;
+  const val = s.params[p.name] ?? "";
+  if (p.type === "CHOICE") {
+    input = el("select"); p.choices.forEach(c => input.append(new Option(c, c)));
+    input.value = val || p.defaultValue || p.choices[0]; s.params[p.name] = input.value;
+  } else if (p.type === "BOOLEAN") {
+    input = el("input"); input.type = "checkbox"; input.checked = String(val) === "true";
+  } else {
+    input = el("input"); input.value = val; input.placeholder = p.name;
+    if (p.type === "EXPRESSION") input.classList.add("expr");
+    const max = p.type === "EXPRESSION" ? 46 : 28;
+    const fit = () => input.size = Math.max(4, Math.min(max, (input.value || p.name).length + 1)); fit();
+    input.addEventListener("input", fit);
+  }
+  input.title = `${p.name}${p.required ? " (required)" : ""}${p.help ? ": " + p.help : ""}`;
+  input.addEventListener("focus", () => select(s.id, true));
+  const update = () => { s.params[p.name] = p.type === "BOOLEAN" ? String(input.checked) : input.value; changed(false); };
+  input.addEventListener("input", update); input.addEventListener("change", update);
+  return input;
+}
+
+/** Inline table for a RULES parameter: name | when | then, top to bottom. */
+function rulesEditor(s, p) {
+  if (!Array.isArray(s.params[p.name])) s.params[p.name] = [{ name: "", when: "true", then: "" }];
+  const rules = s.params[p.name];
+  const box = el("div", "rules");
+  box.addEventListener("click", () => select(s.id, true));
+  const table = el("table");
+  const head = el("tr"); ["", "rule", "when", "then", ""].forEach(h => head.append(el("th", "", h))); table.append(head);
+  rules.forEach((r, i) => {
+    const tr = el("tr");
+    tr.append(el("td", "n", String(i + 1)));
+    for (const [key, cls, ph] of [["name", "name", "name"], ["when", "", "daysOverdue > 30"], ["then", "", "level = 2; fee = 5"]]) {
+      const td = el("td"), inp = el("input", cls); inp.value = r[key] ?? ""; inp.placeholder = ph;
+      inp.oninput = () => { r[key] = inp.value; changed(false); };
+      td.append(inp); tr.append(td);
+    }
+    const acts = el("td", "acts");
+    const up = el("button", "", "↑"), down = el("button", "", "↓"), del = el("button", "", "✕");
+    up.title = "Move up (checked earlier)"; down.title = "Move down"; del.title = "Delete rule";
+    up.disabled = i === 0; down.disabled = i === rules.length - 1;
+    up.onclick = () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; changed(); };
+    down.onclick = () => { [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]]; changed(); };
+    del.onclick = () => { rules.splice(i, 1); changed(); };
+    acts.append(up, down, del); tr.append(acts);
+    table.append(tr);
+  });
+  box.append(table);
+  const foot = el("div", "foot-line");
+  const add = el("button", "add", "+ Add rule"); add.onclick = () => { rules.push({ name: "", when: "", then: "" }); changed(); };
+  const mode = s.params.mode || "first match";
+  foot.append(add, el("span", "small muted", mode === "first match" ? "Checked top to bottom; the first rule that applies wins." : "Every rule that applies is used, top to bottom."));
+  box.append(foot);
+  return box;
+}
+
+function select(id, quiet) {
+  if (selectedId === id) return;
+  selectedId = id;
+  document.querySelectorAll(".block.selected").forEach(b => b.classList.remove("selected"));
+  document.querySelector(`.block[data-id="${CSS.escape(id)}"]`)?.classList.add("selected");
+  renderAbout(); renderNext();
+  if (!quiet) showTab("assistTab");
+}
+
+/** rerender = true: rebuild the script area; false: only refresh JSON + checks (keeps input focus). */
+function changed(rerender = true) {
+  if (graphVisible()) renderGraph();
+  if (rerender) { render(); snapshot(); } else { updateJson(); clearTimeout(snapTimer); snapTimer = setTimeout(snapshot, 600); }
+  scheduleCheck();
+}
+
+// ------------------------------------------------------------------ undo / redo
+let undoStack = [], redoStack = [], snapTimer = null;
+function snapshot() {
+  const state = JSON.stringify(toDefinition());
+  if (undoStack[undoStack.length - 1] === state) return;
+  undoStack.push(state); if (undoStack.length > 100) undoStack.shift();
+  redoStack = []; updateUndoButtons();
+}
+function restore(state) { const sel = selectedId; wf = normalize(JSON.parse(state)); selectedId = sel && locate(sel) ? sel : null; render(); scheduleCheck(); updateUndoButtons(); }
+function undo() { clearTimeout(snapTimer); snapshot(); if (undoStack.length < 2) return; redoStack.push(undoStack.pop()); restore(undoStack[undoStack.length - 1]); }
+function redo() { if (!redoStack.length) return; const s = redoStack.pop(); undoStack.push(s); restore(s); }
+function updateUndoButtons() { $("undoBtn").disabled = undoStack.length < 2; $("redoBtn").disabled = !redoStack.length; }
+document.addEventListener("keydown", e => {
+  if (document.querySelector("dialog[open]")) return;
+  const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (mod && k === "enter") { e.preventDefault(); run(); return; }          // works while typing, too
+  if (mod && k === "s") { e.preventDefault(); save(false); return; }
+  if (typing) return;
+  if (mod && k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (mod && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
+  else if (mod && k === "d" && selectedId) { e.preventDefault(); duplicate(selectedId); }
+  else if ((k === "delete" || k === "backspace") && selectedId) { e.preventDefault(); removeStep(selectedId); }
+  else if (k === "escape") { selectedId = null; render(); renderNext(); }
+});
+function duplicate(id) {
+  const r = locate(id); if (!r) return;
+  const taken = new Set(allSteps().map(s => s.id));
+  const copy = JSON.parse(JSON.stringify(r.step));
+  const renew = s => { let n = 2, base = s.id.replace(/_copy\d*$/, ""); while (taken.has(`${base}_copy${n}`)) n++; s.id = `${base}_copy${n}`; taken.add(s.id); s.children.forEach(renew); (s.compensate || []).forEach(renew); };
+  renew(copy);
+  r.list.splice(r.index + 1, 0, copy); selectedId = copy.id; changed(); toast("Duplicated " + id);
+}
+
+// ------------------------------------------------------------------ My Blocks
+async function reloadSpecs() {
+  specs = {}; (await api("GET", "/blocks")).forEach(x => specs[x.type] = x);
+  renderPalette(); render(); scheduleCheck();
+}
+function usedParams() {
+  const found = new Set(), re = /\$\{param:([A-Za-z0-9_]+)\}/g;
+  JSON.stringify(toDefinition().steps).replace(re, (_, n) => found.add(n));
+  return [...found];
+}
+function openBlockDialog() {
+  if (!wf.steps.length) { toast("Add some blocks first", true); return; }
+  const slug = (wf.id || "block").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  $("bType").value = wf.id?.startsWith("my.") ? wf.id : "my." + slug;
+  $("bLabel").value = wf.name || ""; $("bDesc").value = wf.description || "";
+  const box = $("bParams"); box.innerHTML = "";
+  const params = usedParams();
+  if (!params.length) box.append(el("div", "small muted", "None. Tip: write ${param:file} into a field to make that value a parameter of the block."));
+  for (const n of params) {
+    const row = el("div", "prow"); row.dataset.name = n;
+    row.append(el("code", "", n));
+    const def = el("input"); def.placeholder = "default value"; def.className = "def";
+    const help = el("input"); help.placeholder = "help text"; help.className = "help";
+    row.append(def, help); box.append(row);
+  }
+  if (params.length && !/\{\w+\}/.test($("bLabel").value)) $("bLabel").value = ($("bLabel").value || "my block") + " " + params.map(n => `{${n}}`).join(" ");
+  $("blockDlg").showModal();
+}
+$("blockForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const type = $("bType").value.trim();
+  const body = {
+    type, label: $("bLabel").value.trim(), description: $("bDesc").value.trim() || null,
+    params: [...document.querySelectorAll("#bParams .prow")].map(r => ({ name: r.dataset.name, defaultValue: r.querySelector(".def").value || null, help: r.querySelector(".help").value || null })),
+    steps: toDefinition().steps
+  };
+  try {
+    await api("PUT", "/custom-blocks/" + encodeURIComponent(type), body);
+    $("blockDlg").close(); await reloadSpecs(); toast("Block " + type + " saved, see \"my blocks\" in the palette");
+  } catch (err) {
+    toast((err.data?.errors || []).map(x => x.message).join("; ") || err.message, true);
+  }
+});
+$("bCancel").onclick = () => $("blockDlg").close();
+async function editCustomBlock(type) {
+  const def = (await api("GET", "/custom-blocks")).find(d => d.type === type);
+  if (!def) return;
+  load({ id: type, name: def.label, description: def.description, steps: def.steps });
+  toast("Editing " + type + ". Use \"Save as block\" with the same id to update it.");
+}
+async function deleteCustomBlock(type) {
+  if (!confirm("Delete the block " + type + "?")) return;
+  try { await api("DELETE", "/custom-blocks/" + encodeURIComponent(type)); await reloadSpecs(); toast("Deleted " + type); }
+  catch (err) { toast(err.message, true); }
+}
+function updateJson() { if (document.activeElement !== $("json")) $("json").value = JSON.stringify(toDefinition(), null, 2); }
+
+// ------------------------------------------------------------------ assistant
+$("ask").addEventListener("input", () => { clearTimeout(askTimer); askTimer = setTimeout(search, 200); });
+async function search() {
+  const q = $("ask").value.trim(), box = $("results");
+  if (!q) { box.innerHTML = ""; return; }
+  const results = await api("GET", "/assist/search?q=" + encodeURIComponent(q));
+  box.innerHTML = "";
+  if (!results.length) { box.append(el("div", "small muted", "No matching block. Try other words, e.g. \"loop\", \"save\", \"check\".")); return; }
+  for (const r of results) {
+    const card = el("div", "result"); card.style.setProperty("--c", colorOf(r.category));
+    const head = el("div", "head"); head.append(el("span", "name", plainLabel(r.type)));
+    const add = el("button", "", "Add"); add.onclick = () => addBlock(r.type); head.append(add);
+    card.append(head, el("div", "small", r.summary));
+    if (r.example) card.append(el("div", "example mono", r.example));
+    box.append(card);
+  }
+}
+
+function renderAbout() {
+  const step = selectedId && locate(selectedId)?.step, spec = step && specs[step.type];
+  $("aboutSec").hidden = !spec;
+  if (!spec) return;
+  const box = $("about"); box.innerHTML = "";
+  const card = el("div", "result"); card.style.setProperty("--c", colorOf(spec.category));
+  card.append(el("div", "name", plainLabel(spec.type)));
+  card.append(el("div", "small", spec.doc?.summary || spec.description));
+  if (spec.doc?.example) card.append(el("div", "example mono", spec.doc.example));
+  const params = el("div", "params");
+  for (const p of spec.params) {
+    params.append(el("code", "", p.name));
+    const role = { READS: "reads variable", WRITES: "creates variable", UPDATES: "changes variable" }[p.role];
+    params.append(el("span", "muted", [p.help, role ? `(${role})` : "", p.defaultValue != null && p.defaultValue !== "" ? `default: ${p.defaultValue}` : ""].filter(Boolean).join(" · ")));
+  }
+  card.append(params);
+  const preview = previewFor(step.id);
+  if (preview) {
+    card.append(el("div", "small", "Data after this step (last run):"));
+    for (const [name, v] of Object.entries(preview)) card.append(previewTable(name, v));
+  }
+  box.append(card);
+}
+let lastRun = null;
+function previewFor(id) {
+  if (!lastRun?.previews) return null;
+  const key = Object.keys(lastRun.previews).find(p => p === id || p.endsWith("/" + id));
+  return key ? lastRun.previews[key] : null;
+}
+function previewTable(name, v) {
+  const wrap = el("div", "preview");
+  if (!v || typeof v !== "object" || !Array.isArray(v.rows)) { wrap.innerHTML = `<table><tr><th>${esc(name)}</th></tr><tr><td>${esc(JSON.stringify(v))}</td></tr></table>`; return wrap; }
+  const cols = [...new Set(v.rows.flatMap(r => typeof r === "object" && r ? Object.keys(r) : ["value"]))];
+  const cell = x => esc(typeof x === "object" && x !== null ? JSON.stringify(x) : x);
+  wrap.innerHTML = `<table><tr><th colspan="${cols.length}">${esc(name)}: ${v.count} record(s)${v.count > v.rows.length ? ", first " + v.rows.length : ""}</th></tr>
+    <tr>${cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr>
+    ${v.rows.map(r => `<tr>${cols.map(c => `<td>${cell(typeof r === "object" && r ? r[c] ?? "" : r)}</td>`).join("")}</tr>`).join("")}</table>`;
+  return wrap;
+}
+
+function scheduleCheck() { clearTimeout(checkTimer); checkTimer = setTimeout(check, 350); }
+let lastNext = [];
+async function check() {
+  let res;
+  try { res = await api("POST", "/assist/check", toDefinition()); } catch (e) { return; }
+  const box = $("checks"); box.innerHTML = "";
+  const items = [
+    ...res.validation.map(v => ({ severity: "ERROR", stepId: (v.path || "").split("/").pop() || null, message: v.message })),
+    ...res.advice.hints
+  ];
+  blockHints = {};
+  for (const h of items) {
+    if (!h.stepId) continue;
+    if (h.severity === "ERROR") blockHints[h.stepId] = "bad";
+    else if (h.severity === "WARNING" && blockHints[h.stepId] !== "bad") blockHints[h.stepId] = "warn";
+  }
+  const serious = items.filter(h => h.severity !== "INFO").length;
+  $("hintCount").textContent = serious ? ` ${serious}` : "";
+  if (!items.length) box.append(el("div", "ok-line", "No problems found."));
+  for (const h of items) {
+    const row = el("div", "hint " + h.severity);
+    if (h.stepId) {
+      const where = el("div", "where"); const link = el("button", "link", h.stepId);
+      link.onclick = () => select(h.stepId); where.append("step ", link); row.append(where);
+    }
+    row.append(el("div", "", h.message));
+    if (h.suggestedBlock && specs[h.suggestedBlock]) {
+      const fix = el("button", "", "Add " + shortName(h.suggestedBlock) + (h.stepId ? " above" : " at the end"));
+      fix.onclick = () => {
+        const step = makeStep(h.suggestedBlock);
+        if (h.stepId && locate(h.stepId)) { const r = locate(h.stepId); r.list.splice(r.index, 0, step); } // fix goes above the step it is about
+        else wf.steps.push(step);                                                                          // workflow-level hint: append
+        selectedId = step.id; changed(); toast("Added " + shortName(h.suggestedBlock));
+      };
+      row.append(fix);
+    }
+    box.append(row);
+  }
+  refreshBadges();
+  lastNext = res.advice.next; renderNext();
+}
+function refreshBadges() {
+  document.querySelectorAll(".block").forEach(b => {
+    const row = b.querySelector(":scope > .row"); row.querySelector(".badge")?.remove();
+    const state = blockHints[b.dataset.id];
+    if (state) { const badge = el("span", "badge " + state, "!"); badge.title = "See the Assistant tab"; row.insertBefore(badge, row.querySelector(".tool")); }
+  });
+}
+function renderNext() {
+  const sel = selectedId && locate(selectedId)?.step;
+  const next = sel ? (specs[sel.type]?.doc?.next || []) : lastNext;
+  $("nextSec").hidden = !next.length;
+  const box = $("next"); box.innerHTML = "";
+  for (const type of next.filter(t => specs[t])) {
+    const chip = el("button", "chip"); chip.style.setProperty("--c", colorOf(specs[type].category));
+    chip.append(el("i"), shortName(type)); chip.title = specs[type].doc?.summary || "";
+    chip.onclick = () => addBlock(type); box.append(chip);
+  }
+  $("nextWhere").textContent = sel ? `after "${sel.id}"` : "at the end of the workflow";
+}
+
+// ------------------------------------------------------------------ graph view
+/*
+ * Lays the (structured) workflow out as a flow graph. Every element returns {w, h, draw(cx, top)}:
+ * it is entered at (cx, top) and left at (cx, top + h). decide/if split into columns and join at a dot;
+ * loops get a dashed back edge on the left. No library needed.
+ */
+let runState = {};
+const G = { W: 190, H: 42, GAP: 24, COL: 26, DH: 46 };
+const graphVisible = () => !$("graphView").hidden;
+document.querySelectorAll(".viewbar button").forEach(b => b.onclick = () => {
+  const graph = b.dataset.view === "graph";
+  document.querySelectorAll(".viewbar button").forEach(x => x.classList.toggle("active", x === b));
+  $("graphView").hidden = !graph; $("canvas").hidden = graph;
+  if (graph) renderGraph();
+});
+const sx = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const cut = (t, n) => (t = String(t ?? "")).length > n ? t.slice(0, n - 1) + "…" : t;
+const statusColor = id => ({ ok: "var(--ok)", failed: "var(--bad)", skipped: "var(--warn)", running: "var(--ink)" }[runState[id]]);
+const hasRun = () => Object.keys(runState).length > 0;
+
+function gSeq(list, out) {
+  const items = list.filter(Boolean).map(x => gStep(x, out));
+  if (!items.length) return { w: 120, h: 18, draw(cx, top) { out.push(`<text x="${cx}" y="${top + 13}" font-size="11" fill="#9aa1ad" text-anchor="middle">(empty)</text>`); } };
+  const w = Math.max(...items.map(i => i.w)), h = items.reduce((a, i) => a + i.h, 0) + G.GAP * (items.length - 1);
+  return { w, h, draw(cx, top) {
+    let y = top;
+    items.forEach((it, i) => {
+      it.draw(cx, y); y += it.h;
+      if (i < items.length - 1) { out.push(`<line x1="${cx}" y1="${y}" x2="${cx}" y2="${y + G.GAP}" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>`); y += G.GAP; }
+    });
+  } };
+}
+
+function gBox(s, out, title) {
+  const spec = specs[s.type];
+  return { w: G.W, h: G.H, draw(cx, top) {
+    const x = cx - G.W / 2, st = statusColor(s.id), sel = s.id === selectedId;
+    out.push(`<g class="node" data-id="${sx(s.id)}" opacity="${s.enabled ? 1 : .45}">
+      <rect x="${x}" y="${top}" width="${G.W}" height="${G.H}" rx="6" fill="#fff" stroke="${st || "var(--edge)"}" stroke-width="${st ? 2.5 : sel ? 2.5 : 1.5}" ${st === "var(--warn)" ? 'stroke-dasharray="5 3"' : ""}/>
+      <rect x="${x + 1}" y="${top + 1}" width="6" height="${G.H - 2}" rx="2" fill="${spec ? colorOf(spec.category) : "#5b6472"}"/>
+      <text x="${x + 14}" y="${top + 17}" font-size="12" font-weight="600" fill="#1c1f26">${sx(cut(title || shortName(s.type), 26))}</text>
+      <text x="${x + 14}" y="${top + 32}" font-size="11" fill="#6b7280">${sx(cut(s.id, 28))}</text></g>`);
+  } };
+}
+
+function gBranches(s, branches, out) {
+  // branches: [{label, children, id, taken}]
+  const cols = branches.map(b => {
+    const body = gSeq(b.children, out);
+    const lw = Math.min(26, b.label.length) * 6.4 + 16;
+    return { b, body, w: Math.max(body.w, lw, 130), h: 22 + body.h };
+  });
+  const w = cols.reduce((a, c) => a + c.w, 0) + G.COL * (cols.length - 1);
+  const inner = Math.max(...cols.map(c => c.h));
+  const h = G.DH + 24 + inner + 26;
+  return { w: Math.max(w, G.W), h, draw(cx, top) {
+    const st = statusColor(s.id);
+    const dw = 128, dy = top, dm = top + G.DH / 2;
+    out.push(`<g class="node" data-id="${sx(s.id)}"><polygon points="${cx},${dy} ${cx + dw / 2},${dm} ${cx},${dy + G.DH} ${cx - dw / 2},${dm}" fill="#fff" stroke="${st || "var(--edge)"}" stroke-width="${st ? 2.5 : 1.5}"/>
+      <text x="${cx}" y="${dm - 2}" font-size="12" font-weight="600" text-anchor="middle" fill="#1c1f26">${sx(shortName(s.type))}</text>
+      <text x="${cx}" y="${dm + 12}" font-size="10" text-anchor="middle" fill="#6b7280">${sx(cut(s.id, 18))}</text></g>`);
+    const fanY = top + G.DH + 12, mergeY = top + h - 10;
+    let x = cx - w / 2;
+    out.push(`<line x1="${cx}" y1="${top + G.DH}" x2="${cx}" y2="${fanY}" stroke="#6b7280" stroke-width="1.5"/>`);
+    for (const c of cols) {
+      const bx = x + c.w / 2, btop = fanY + 12;
+      const taken = c.b.taken, color = !hasRun() ? "#6b7280" : taken ? "var(--ok)" : "#c9cdd4", width = taken ? 2.5 : 1.5;
+      out.push(`<path d="M${cx},${fanY} H${bx} V${btop + 20}" fill="none" stroke="${color}" stroke-width="${width}" marker-end="url(#arr)"/>`);
+      out.push(`<text x="${bx}" y="${btop + 10}" font-size="11" text-anchor="middle" fill="${c.b.otherwise ? "#6b7280" : "var(--c-rules)"}" stroke="#f6f7f9" stroke-width="5" paint-order="stroke" font-family="ui-monospace, Menlo, Consolas, monospace">${sx(cut(c.b.label, 26))}</text>`);
+      c.body.draw(bx, btop + 22);
+      out.push(`<path d="M${bx},${btop + 22 + c.body.h} V${mergeY} H${cx}" fill="none" stroke="${color}" stroke-width="${width}"/>`);
+      x += c.w + G.COL;
+    }
+    out.push(`<circle cx="${cx}" cy="${mergeY}" r="4" fill="#1c1f26"/><line x1="${cx}" y1="${mergeY}" x2="${cx}" y2="${top + h}" stroke="#6b7280" stroke-width="1.5"/>`);
+  } };
+}
+
+function gLoop(s, out) {
+  const p = s.params, title = s.type === "repeat.until" ? `until ${p.condition || "…"}` : `repeat ${p.times ?? ""}×`;
+  const head = gBox(s, out, title), body = gSeq(s.children, out), off = 24;
+  const w = Math.max(G.W, body.w) + 2 * off, h = G.H + G.GAP + body.h + 22;
+  return { w, h, draw(cx, top) {
+    head.draw(cx, top);
+    const bx = cx + off / 2, btop = top + G.H + G.GAP, bottom = btop + body.h, j = bottom + 12, left = cx - w / 2 + 4;
+    out.push(`<path d="M${cx},${top + G.H} V${top + G.H + G.GAP / 2} H${bx} V${btop}" fill="none" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>`);
+    body.draw(bx, btop);
+    out.push(`<path d="M${bx},${bottom} V${j} H${left} V${top + G.H / 2} H${cx - G.W / 2}" fill="none" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr)"/>`);
+    out.push(`<text x="${left + 4}" y="${j - 4}" font-size="10" fill="#6b7280" stroke="#f6f7f9" stroke-width="4" paint-order="stroke">again</text>`);
+    out.push(`<path d="M${bx},${j} H${cx} V${top + h}" fill="none" stroke="#6b7280" stroke-width="1.5"/>`);
+  } };
+}
+
+function gStep(s, out) {
+  if (s.type === "decide") {
+    const branches = s.children.map(c => ({ label: c.type === "decide.otherwise" ? "otherwise" : (c.params.condition || "?"), children: c.children, id: c.id, otherwise: c.type === "decide.otherwise", taken: runState[c.id] === "ok" || runState[c.id] === "running" || runState[c.id] === "failed" }));
+    if (!branches.some(b => b.otherwise)) branches.push({ label: "no match: " + (s.params.noMatch || "continue"), children: [], otherwise: true, taken: hasRun() && runState[s.id] && !branches.some(b => b.taken) });
+    return gBranches(s, branches, out);
+  }
+  if (s.type === "if") {
+    const ran = s.children.some(c => runState[c.id]);
+    return gBranches(s, [
+      { label: `${s.params.variable || "?"} ${s.params.operator || ""} ${s.params.value ?? ""}`, children: s.children, taken: ran },
+      { label: "else: skip", children: [], otherwise: true, taken: hasRun() && runState[s.id] && !ran }], out);
+  }
+  if (s.type === "repeat" || s.type === "repeat.until") return gLoop(s, out);
+  if (specs[s.type]?.container && s.children.length) return gSeq(s.children, out);
+  return gBox(s, out);
+}
+
+function renderGraph() {
+  if (!wf) return;
+  const out = [], body = gSeq(wf.steps, out);
+  const w = body.w + 60, start = 30, h = start + 26 + body.h + 40;
+  body.draw(w / 2, start + 26);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+    <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker></defs>
+    <rect x="${w / 2 - 34}" y="6" width="68" height="22" rx="11" fill="#fff" stroke="#c9cdd4" stroke-dasharray="4 3"/>
+    <text x="${w / 2}" y="21" font-size="11" text-anchor="middle" fill="#6b7280">start</text>
+    ${(wf.triggers || []).length ? `<text x="${w / 2 + 42}" y="21" font-size="11" fill="var(--c-control)">${sx((wf.triggers || []).map(t => t.on ? "on " + t.on : "every " + t.every).join(" · "))}</text>` : ""}
+    <line x1="${w / 2}" y1="28" x2="${w / 2}" y2="${start + 26}" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>
+    ${out.join("\n")}
+    <circle cx="${w / 2}" cy="${start + 26 + body.h + 16}" r="7" fill="#fff" stroke="#1c1f26" stroke-width="1.5"/><circle cx="${w / 2}" cy="${start + 26 + body.h + 16}" r="3.5" fill="#1c1f26"/>
+    <line x1="${w / 2}" y1="${start + 26 + body.h}" x2="${w / 2}" y2="${start + 26 + body.h + 9}" stroke="#6b7280" stroke-width="1.5"/>
+  </svg>`;
+  const box = $("graphBox"); box.innerHTML = svg;
+  box.querySelectorAll(".node").forEach(n => n.onclick = () => { select(n.dataset.id, true); renderGraph(); });
+}
+
+// ------------------------------------------------------------------ save / load / run
+async function save(quiet) {
+  if (!wf.id) { toast("Give the workflow an id first", true); return false; }
+  try {
+    await api("PUT", "/workflows/" + encodeURIComponent(wf.id), toDefinition());
+    if (!quiet) toast("Saved");
+    refreshList(); return true;
+  } catch (e) {
+    toast((e.data?.errors?.length || "") + " problem(s), see Checks", true);
+    showTab("assistTab"); check(); return false;
+  }
+}
+async function run() {
+  if (!(await save(true))) return;
+  clearMarks(); $("events").innerHTML = ""; $("vars").innerHTML = ""; $("problems").innerHTML = "";
+  try {
+    currentRun = await api("POST", `/workflows/${encodeURIComponent(wf.id)}/runs${$("dryRun").checked ? "?dryRun=true" : ""}`);
+    $("runBtn").disabled = true; $("stopBtn").disabled = false; showTab("runTab"); poll();
+  } catch (e) { toast(e.message, true); }
+}
+async function poll() {
+  clearTimeout(pollTimer);
+  try {
+    const r = await api("GET", "/runs/" + currentRun.id);
+    await showRun(r);
+    if (["SUCCEEDED", "FAILED", "CANCELLED"].includes(r.status)) { $("runBtn").disabled = false; $("stopBtn").disabled = true; setTimeout(refreshActivity, 400); return; }
+  } catch (e) { toast(e.message, true); }
+  pollTimer = setTimeout(poll, 300);
+}
+let explained = null;
+async function showRun(r) {
+  lastRun = r; renderAbout();
+  $("origin").textContent = `${r.workflowId} · started by ${r.startedBy}${r.dryRun ? " · dry run" : ""}${r.compensated ? " · compensated" : ""}`;
+  $("status").textContent = r.status; $("status").className = r.status;
+  $("duration").textContent = r.durationMs != null ? `· ${r.durationMs} ms` : "";
+  const probs = $("problems"); probs.innerHTML = "";
+  if (r.failure) {
+    const box = el("div", "box bad");
+    box.innerHTML = `<b>Failed at step <code>${esc(r.failure.stepPath)}</code></b><div class="small">${esc(r.failure.errorType)}: ${esc(r.failure.message)}</div>`;
+    if (explained?.key !== r.id) explained = { key: r.id, data: await api("POST", "/assist/explain", r.failure).catch(() => null) };
+    if (explained.data) box.innerHTML += `<div style="margin-top:8px"><b>${esc(explained.data.title)}</b><div>${esc(explained.data.text)}</div></div>`;
+    probs.append(box);
+  }
+  (r.warnings || []).forEach(w => { const box = el("div", "box warn"); box.innerHTML = `Skipped error in <code>${esc(w.stepPath)}</code>: ${esc(w.message)}`; probs.append(box); });
+  const vars = Object.entries(r.variables || {});
+  $("vars").innerHTML = vars.length ? `<div class="box"><h2>Variables</h2><table class="vars mono">${vars.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>` : "";
+  $("events").innerHTML = r.events.map(e => `<div class="ev ${e.type}"><span class="t">${e.type}</span> <span class="p">${esc(e.stepPath || "")}</span><br>${esc(e.message || "")}</div>`).join("");
+  const state = {};
+  for (const e of r.events) if (e.stepId) state[e.stepId] = { STEP_STARTED: "running", STEP_RETRY: "running", STEP_SUCCEEDED: "ok", STEP_FAILED: "failed", STEP_SKIPPED: "skipped" }[e.type] || state[e.stepId];
+  clearMarks();
+  for (const [id, st] of Object.entries(state)) document.querySelector(`.block[data-id="${CSS.escape(id)}"]`)?.classList.add("s-" + st);
+  runState = state;
+  if (graphVisible()) renderGraph();
+}
+async function refreshActivity() {
+  try {
+    const runs = await api("GET", "/runs");
+    const box = $("recentRuns"); box.innerHTML = "";
+    if (!runs.length) box.append(el("div", "small muted", "No runs yet."));
+    for (const r of runs.slice(0, 12)) {
+      const row = el("div", "run-row " + r.status);
+      row.append(el("span", "", `${r.workflowId}${r.dryRun ? " (dry)" : ""}`), el("span", "muted", `${r.startedBy} · ${(r.startedAt || "").slice(11, 19)}`));
+      row.onclick = async () => {
+        const snap = await api("GET", "/runs/" + r.id);
+        if (snap.workflowId !== wf.id && confirm(`This run belongs to "${snap.workflowId}". Open that workflow?`)) {
+          load(await api("GET", "/workflows/" + encodeURIComponent(snap.workflowId)));
+        }
+        currentRun = snap; showRun(snap); showTab("runTab");
+      };
+      box.append(row);
+    }
+    const events = await api("GET", "/events");
+    const ebox = $("recentEvents"); ebox.innerHTML = "";
+    if (!events.length) ebox.append(el("div", "small muted", "No events yet. Workflows publish events with the block \"emit\"."));
+    for (const d of events.slice(0, 8)) {
+      const started = d.startedRuns.map(x => x.split(":")[0]);
+      ebox.append(el("div", "ev", `${d.event.name} from ${d.event.sourceWorkflow || "outside"} → ${started.length ? "started " + started.join(", ") : "no listener"}${d.note ? " · " + d.note : ""}`));
+    }
+  } catch (e) { /* server not reachable: ignore */ }
+}
+function clearMarks() { document.querySelectorAll(".block").forEach(b => b.classList.remove("s-running", "s-ok", "s-failed", "s-skipped")); }
+async function refreshList() {
+  const list = await api("GET", "/workflows");
+  const sel = $("loadSel"); sel.length = 1;
+  list.forEach(w => sel.append(new Option(`${w.name} (${w.id})`, w.id)));
+  return list;
+}
+function showTab(id) {
+  if (id === "runTab") refreshActivity();
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === id));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === id));
+}
+function load(def) { runState = {}; wf = normalize(def); selectedId = null; openDetails.clear(); clearMarks(); render(); scheduleCheck(); undoStack = [JSON.stringify(toDefinition())]; redoStack = []; updateUndoButtons(); }
+
+// ------------------------------------------------------------------ wiring
+$("filter").addEventListener("input", renderPalette);
+$("wfId").oninput = e => { wf.id = e.target.value.trim(); changed(false); };
+$("wfName").oninput = e => { wf.name = e.target.value; changed(false); };
+$("refreshRuns").onclick = refreshActivity;
+$("helpBtn").onclick = () => $("helpDlg").showModal();
+$("downloadJson").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(toDefinition(), null, 2)], { type: "application/json" }));
+  a.download = (wf.id || "workflow") + ".json"; a.click(); URL.revokeObjectURL(a.href);
+};
+// ---- workflow settings dialog
+let draftTriggers = [];
+function renderTriggerRows() {
+  const box = $("sTriggers"); box.innerHTML = "";
+  if (!draftTriggers.length) box.append(el("div", "small muted", "None: the workflow only runs when you press Run."));
+  draftTriggers.forEach((t, i) => {
+    const row = el("div", "prow"); row.style.gridTemplateColumns = "90px 1fr auto";
+    const kind = t.on !== undefined ? "on" : "every";
+    row.append(el("span", "", kind === "on" ? "on event" : "every"));
+    const inp = el("input"); inp.value = t[kind] || ""; inp.placeholder = kind === "on" ? "dunning.finished" : "5m";
+    inp.oninput = () => t[kind] = inp.value.trim();
+    const del = el("button", "", "✕"); del.type = "button"; del.onclick = () => { draftTriggers.splice(i, 1); renderTriggerRows(); };
+    row.append(inp, del); box.append(row);
+  });
+}
+$("settingsBtn").onclick = () => {
+  $("sDesc").value = wf.description || ""; $("sPolicy").value = wf.defaultOnError?.action === "SKIP" ? "SKIP" : "STOP";
+  draftTriggers = (wf.triggers || []).map(t => ({ ...t })); renderTriggerRows(); $("settingsDlg").showModal();
+};
+$("addEventTrigger").onclick = () => { draftTriggers.push({ on: "" }); renderTriggerRows(); };
+$("addTimeTrigger").onclick = () => { draftTriggers.push({ every: "" }); renderTriggerRows(); };
+$("sCancel").onclick = () => $("settingsDlg").close();
+$("settingsForm").addEventListener("submit", e => {
+  e.preventDefault();
+  wf.description = $("sDesc").value.trim() || undefined;
+  wf.defaultOnError = { action: $("sPolicy").value };
+  wf.triggers = draftTriggers.filter(t => (t.on ?? t.every));
+  $("settingsDlg").close(); changed(false); toast("Settings applied. Save to activate triggers.");
+});
+$("saveBtn").onclick = () => save(false);
+$("undoBtn").onclick = undo;
+$("redoBtn").onclick = redo;
+$("asBlockBtn").onclick = openBlockDialog;
+$("runBtn").onclick = run;
+$("stopBtn").onclick = () => api("POST", `/runs/${currentRun.id}/cancel`).catch(e => toast(e.message, true));
+$("newBtn").onclick = () => { load({ id: "workflow-" + (Date.now() % 10000), name: "New workflow", steps: [] }); $("ask").focus(); };
+$("loadSel").onchange = async e => { if (!e.target.value) return; load(await api("GET", "/workflows/" + encodeURIComponent(e.target.value))); e.target.value = ""; };
+$("applyJson").onclick = () => { try { load(JSON.parse($("json").value)); toast("Applied"); } catch (e) { toast("Invalid JSON: " + e.message, true); } };
+$("copyJson").onclick = () => navigator.clipboard.writeText($("json").value).then(() => toast("Copied"));
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+$("canvasWrap").addEventListener("dragover", e => e.preventDefault());
+$("canvasWrap").addEventListener("drop", e => { e.preventDefault(); insert(e.dataTransfer.getData("text/plain"), "root", wf.steps.length); });
+$("canvasWrap").addEventListener("click", e => { if (e.target.id === "canvasWrap" || e.target.id === "canvas") { selectedId = null; document.querySelectorAll(".block.selected").forEach(b => b.classList.remove("selected")); renderAbout(); renderNext(); } });
+
+(async function init() {
+  try {
+    (await api("GET", "/blocks")).forEach(s => specs[s.type] = s);
+    renderPalette();
+    const list = await refreshList();
+    load(list.length ? await api("GET", "/workflows/" + encodeURIComponent(list[0].id)) : EXAMPLE);
+  } catch (e) { toast("Cannot reach the FlowBlocks server: " + e.message, true); }
+})();
+</script>
+</body>
+</html>

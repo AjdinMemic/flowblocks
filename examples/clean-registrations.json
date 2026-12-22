@@ -1,0 +1,18 @@
+{
+  "id": "clean-registrations",
+  "name": "Clean registrations",
+  "description": "The data flow from the project slide: CSV -> validate -> normalize -> dedupe -> JSON",
+  "defaultOnError": { "action": "STOP" },
+  "steps": [
+    { "id": "read",      "type": "csv.read",          "params": { "file": "examples/registrations.csv" } },
+    { "id": "normalize", "type": "records.normalize", "params": { "field": "email", "ops": "trim + lowercase" } },
+    { "id": "validate",  "type": "records.validate",  "params": { "required": "name, email", "emailFields": "email" } },
+    { "id": "dedupe",    "type": "records.dedupe",    "params": { "by": "email" } },
+    { "id": "check_rejected", "type": "if", "params": { "variable": "rejected", "operator": ">", "value": "0" },
+      "children": [
+        { "id": "log_rejected",   "type": "log",        "params": { "message": "${var:rejected} record(s) rejected" } },
+        { "id": "write_rejected", "type": "json.write", "params": { "list": "rejected", "file": "out/rejected.json" } }
+      ] },
+    { "id": "write", "type": "json.write", "params": { "list": "records", "file": "out/clean_registrations.json" } }
+  ]
+}
